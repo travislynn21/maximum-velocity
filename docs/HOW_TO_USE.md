@@ -1,6 +1,6 @@
-# Maximum Velocity v3.0 — Complete Visual Guide
+# Maximum Velocity v3.1 — Complete Visual Guide
 
-Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude Desktop, Cursor, or Windsurf**) into a super-fast Windows desktop assistant that can **see your screen, click buttons directly by name, type text, manage windows, and protect your private apps on-device** — **for free, 100% locally, using 95%+ less compute than screenshot loops**.
+Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude Desktop, Cursor, or Windsurf**) — **and your own live voice** — into a super-fast Windows desktop assistant that can **hear you speak, see your screen, click buttons directly by name, type text, manage windows, and protect your private apps on-device** — **for free, 100% locally, using 95%+ less compute than screenshot loops**.
 
 ---
 
@@ -14,7 +14,8 @@ Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude De
 | **Clicking Accuracy** | Raw vision coordinates | **Direct OS `InvokePattern` + `ValuePattern` (zero coordinate drift)** |
 | **Slow-App Handling** | Synchronous video stream lag | **Event-driven `wait_for` + programmatic clipboard & window control** |
 | **Teach Custom Workflows** | Prompting each time | **"Show Me Once" Click Recorder → 0-token replay forever** |
-| **Works Offline / Low-End PC** | Cloud cluster required | **Runs on 16 GB RAM CPU/iGPU laptop (~65 MB daemon RAM)** |
+| **Live Speech Control** | Cloud audio upload | **100% Offline Windows SAPI Speech + Spoken TTS + Desktop Subtitle HUD** |
+| **Works Offline / Low-End PC** | Cloud cluster required | **Runs on 16 GB RAM CPU/iGPU laptop (~70 MB daemon RAM)** |
 
 ---
 
@@ -32,8 +33,8 @@ Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude De
 
 1. Download or clone this repository (`git clone https://github.com/travislynn21/maximum-velocity.git`).
 2. **First time only:** Double-click **`SETUP.bat`** (installs dependencies and compiles `MaxVelocityDaemon.exe` for your `.NET` version).
-3. **Connect your AI apps (1 click):** Double-click **`INSTALL_MCP.bat`** (or use the **Connect MCP** tab inside the app) to automatically register all **12 MCP tools** into LM Studio, Claude Desktop, Cursor, or Windsurf.
-4. **Launch the app anytime:** Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`**.
+3. **Connect your AI apps (1 click):** Double-click **`INSTALL_MCP.bat`** (or use the **Connect MCP** tab inside the app) to automatically register all **13 MCP tools** into LM Studio, Claude Desktop, Cursor, or Windsurf.
+4. **Launch the app anytime:** Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`**, then click **Start Live Voice** in the top bar!
 
 ---
 
@@ -41,11 +42,11 @@ Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude De
 
 ![Maximum Velocity v3 Command Center](images/01-command-center-annotated.png)
 
-1. **Live Status & Big Red STOP Button:** Green pills confirm your Windows daemon and Local AI are online. Tap `Esc` twice or click **STOP** anytime to freeze execution immediately.
-2. **Command Box + Voice + Execute:** Type any plain-English goal (or click **Voice**) and press **Enter**.
+1. **Live Voice, Status & Big Red STOP Button:** Click **Start Live Voice** to control your PC hands-free (`Hands-Free`, `Wake Word ("Velocity ...")`, or `Push-to-Talk: Ctrl+Shift+Space / Right Alt`). Say `"stop"`, tap `Esc` twice, or click **STOP** anytime to freeze execution immediately.
+2. **Command Box + Browser Mic + Live Voice Pilot Card:** Type any goal or speak directly into your PC microphone; watch the live HUD subtitle bar show what was heard and spoken back!
 3. **1-Click Safe Demos & Show Me Once Recorder:** Test **Notepad Demo (0 Tokens)**, **Open Calculator**, **Test Neon Overlay**, **Test Safety Blocker**, or click **Show Me Once (Record)** to teach a workflow just by doing it once!
 4. **Local AI Server, Model & Safe Dry-Run:** Switch between LM Studio, Ollama, or llama.cpp, or check **Safe Dry-Run** to preview neon target boxes without moving your mouse.
-5. **Live Stats, Activity Feed & 8-Agent Roster:** Watch all 8 specialized agents (`ReflexRouter`, `PrivacyGuardian`, `SafetySentinel`, `OperatorAgent`, `ProgrammaticAgent`, `VerifierAgent`, `SkillDistiller`, `DemoRecorderAgent`) work in real time.
+5. **Live Stats, Activity Feed & 9-Agent Roster:** Watch all 9 specialized agents (`ReflexRouter`, `PrivacyGuardian`, `SafetySentinel`, `OperatorAgent`, `ProgrammaticAgent`, `VerifierAgent`, `SkillDistiller`, `DemoRecorderAgent`, `VoicePilotAgent`) work in real time.
 6. **Active Window Preview & Zero-Token Macros:** Click **Refresh Preview** to see numbered `[1] [2] [3]` boxes on your active window, or click a saved macro to run it.
 
 ---

@@ -137,5 +137,44 @@ export const daemon = {
     ),
   recordStart: () => request("/record/start", { method: "POST" }),
   recordStop: () => request("/record/stop", { method: "POST" }),
+  voiceStatus: () => request("/voice/status"),
+  voiceStart: (opts = {}) =>
+    request("/voice/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts)
+    }),
+  voiceStop: () =>
+    request("/voice/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }),
+  voiceSpeak: (text, { interrupt = true, voice = "", rate = 1 } = {}) =>
+    request("/voice/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, interrupt, voice, rate })
+    }),
+  voiceStopSpeaking: () =>
+    request("/voice/stop_speaking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }),
+  voiceEvents: (since = 0, timeoutMs = 2500) =>
+    request(`/voice/events?since=${since}&timeout_ms=${timeoutMs}`, {}, Math.max(15000, timeoutMs + 5000)),
+  voiceInject: (text, confidence = 0.99) =>
+    request("/voice/inject", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, confidence })
+    }),
+  voiceRefreshGrammar: () =>
+    request("/voice/refresh_grammar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    }),
   shutdown: () => request("/shutdown", { method: "POST" })
 };

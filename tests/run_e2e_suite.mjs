@@ -81,7 +81,7 @@ async function run() {
     assert(health.ram_mb < 150, `Expected low daemon RAM, got ${health.ram_mb} MB`);
     const metrics = await daemon.metrics();
     results.daemon = { screen: `${health.screen_w}x${health.screen_h}`, ram_mb: metrics.ram_mb };
-    console.log("[PASS 1/12] Daemon Health & Footprint:", results.daemon);
+    console.log("[PASS 1/14] Daemon Health & Footprint:", results.daemon);
 
     // 2. Real Notepad UIA + Type + ReadBack E2E
     killAnyNotepad();
@@ -110,7 +110,7 @@ async function run() {
       perceive_ms: npPerceive.elapsed_ms,
       read_back_ok: true
     };
-    console.log("[PASS 2/12] Real Notepad E2E:", results.notepad_e2e);
+    console.log("[PASS 2/14] Real Notepad E2E:", results.notepad_e2e);
 
     // 3. Tier 1 Native Windows WinRT OCR Test
     const ocrRes = await daemon.ocr(false);
@@ -118,14 +118,14 @@ async function run() {
     assert.equal(ocrRes.engine, "winrt_ocr");
     assert(ocrRes.line_count > 0, "Expected >0 OCR lines");
     results.winrt_ocr = { elapsed_ms: ocrRes.elapsed_ms, lines: ocrRes.line_count };
-    console.log("[PASS 3/12] Tier 1 WinRT OCR:", results.winrt_ocr);
+    console.log("[PASS 3/14] Tier 1 WinRT OCR:", results.winrt_ocr);
 
     // 4. Tier 2 SoM ROI Capture Test
     const capRes = await daemon.capture({ maxWidth: 768, quality: 65, som: true });
     assert.equal(capRes.ok, true);
     assert(capRes.bytes < 120000, `Expected compact ROI JPEG, got ${capRes.bytes} bytes`);
     results.roi_capture = { elapsed_ms: capRes.elapsed_ms, size: `${capRes.width}x${capRes.height}`, bytes: capRes.bytes };
-    console.log("[PASS 4/12] Tier 2 SoM ROI Capture:", results.roi_capture);
+    console.log("[PASS 4/14] Tier 2 SoM ROI Capture:", results.roi_capture);
 
     // 5. Safety Sentinel Block Tests
     const b1 = await daemon.actBatch([{ op: "type", text: "rm -rf /" }]);
@@ -135,7 +135,7 @@ async function run() {
     assert.equal(b2.blocked, true);
     assert.equal(b3.blocked, true);
     results.safety_sentinel = { blocked_cases: 3 };
-    console.log("[PASS 5/12] Safety Sentinel Blocks:", results.safety_sentinel);
+    console.log("[PASS 5/14] Safety Sentinel Blocks:", results.safety_sentinel);
 
     // 6. Direct UIA find_and_click + wait_for (while Notepad is open)
     await daemon.actBatch([{ op: "focus_window", title_contains: "Notepad" }, { op: "wait", ms: 200 }]);
@@ -144,7 +144,7 @@ async function run() {
     assert.equal(fcRes.matched, true);
     await daemon.actBatch([{ op: "hotkey", keys: ["esc"] }, { op: "wait", ms: 150 }]);
     results.find_and_click = { matched_name: fcRes.target?.name, log: fcRes.result?.log, wait_ms: waitRes.elapsed_ms };
-    console.log("[PASS 6/12] Direct UIA find_and_click + wait_for:", results.find_and_click);
+    console.log("[PASS 6/14] Direct UIA find_and_click + wait_for:", results.find_and_click);
 
     // 7. Live Privacy Blackout Shield Verification
     const origPriv = await daemon.getPrivacy();
@@ -157,7 +157,7 @@ async function run() {
     killPidSafe(launchRes.spawned_pid);
     killAnyNotepad();
     results.privacy_blackout = { redacted: redactedPerceive.redacted, elements_exposed: redactedPerceive.element_count };
-    console.log("[PASS 7/12] Live Privacy Blackout Shield:", results.privacy_blackout);
+    console.log("[PASS 7/14] Live Privacy Blackout Shield:", results.privacy_blackout);
 
     // 8. Live Clipboard Round-Trip
     const clipPayload = `maxvel-clip-${Date.now()}`;
@@ -166,11 +166,11 @@ async function run() {
     const cGet = await daemon.getClipboard();
     assert.equal(cGet.text, clipPayload);
     results.clipboard = { ok: true, length: cGet.length };
-    console.log("[PASS 8/12] Live Clipboard Round-Trip:", results.clipboard);
+    console.log("[PASS 8/14] Live Clipboard Round-Trip:", results.clipboard);
 
     // 9. Tier -1 Reflex + SkillDistiller Test
     const orch = new MaxVelocityOrchestrator();
-    assert.equal(orch.listAgents().length, 8);
+    assert.equal(orch.listAgents().length, 9);
     const reflexMarker = "Reflex zero-token v3 OK";
     const reflexRun = await orch.runTask({ task: `Open Notepad and type ${reflexMarker}` });
     assert.equal(reflexRun.ok, true);
@@ -187,16 +187,17 @@ async function run() {
     assert.equal(dist.saved, true);
     const router = new ReflexRouter();
     assert.equal(router.match("focus test window e2e").matched, true);
+    assert.equal(router.match("open notepad then snap left").matched, true);
     results.reflex_and_distiller = { agents: orch.listAgents().length, total_ms: reflexRun.total_ms, llm_tokens: 0 };
-    console.log("[PASS 9/12] Tier -1 Reflex & SkillDistiller:", results.reflex_and_distiller);
+    console.log("[PASS 9/14] Tier -1 Reflex & SkillDistiller:", results.reflex_and_distiller);
 
-    // 10. Portable 12-Tool / 4-Resource / 2-Prompt MCP v3 Server Test
+    // 10. Portable 13-Tool / 4-Resource / 2-Prompt MCP v3.1 Server Test
     const mcpState = await testMcpV3(path.join(REPO_ROOT, "mcp", "server.mjs"));
-    assert.equal(mcpState.tools.length, 12, `Expected 12 MCP tools, got ${mcpState.tools.length}`);
+    assert.equal(mcpState.tools.length, 13, `Expected 13 MCP tools, got ${mcpState.tools.length}`);
     assert.equal(mcpState.resources.length, 4, `Expected 4 MCP resources, got ${mcpState.resources.length}`);
     assert.equal(mcpState.prompts.length, 2, `Expected 2 MCP prompts, got ${mcpState.prompts.length}`);
     results.mcp_v3 = { tools: mcpState.tools.length, resources: mcpState.resources.length, prompts: mcpState.prompts.length };
-    console.log("[PASS 10/12] MCP v3 Server (Tools/Resources/Prompts):", results.mcp_v3);
+    console.log("[PASS 10/14] MCP v3.1 Server (Tools/Resources/Prompts):", results.mcp_v3);
 
     // 11. 1-Click MCP Auto-Installer Isolated Test
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "maxvel-mcp-test-"));
@@ -212,12 +213,12 @@ async function run() {
       assert.ok(lmJson.mcpServers.existing, "Existing MCP server entries must be preserved");
       assert.ok(lmJson.mcpServers.maximum_velocity, "maximum_velocity must be added");
       results.mcp_installer = { installed_clients: after.length, backup_created: Boolean(inst[0].backupPath) };
-      console.log("[PASS 11/12] 1-Click MCP Auto-Installer:", results.mcp_installer);
+      console.log("[PASS 11/14] 1-Click MCP Auto-Installer:", results.mcp_installer);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
 
-    // 12. Web Command Center v3 Smoke Test
+    // 12. Web Command Center v3.1 + 13/14 Live Voice Pilot Tests
     const uiProc = spawn("node", [path.join(REPO_ROOT, "ui", "server_ui.mjs")], {
       env: { ...process.env, MAXVEL_UI_PORT: "18769" },
       stdio: "ignore"
@@ -228,16 +229,70 @@ async function run() {
       const uiHealth = await fetch("http://127.0.0.1:18769/api/health").then((r) => r.json());
       const uiMcp = await fetch("http://127.0.0.1:18769/api/mcp/status").then((r) => r.json());
       assert.equal(uiRoot.status, 200);
-      assert.equal(uiHealth.agents.length, 8);
+      assert.equal(uiHealth.agents.length, 9);
       assert.equal(uiMcp.ok, true);
       results.web_ui_v3 = { status: uiRoot.status, agents: uiHealth.agents.length, privacy_rules: uiHealth.privacy.length };
-      console.log("[PASS 12/12] Web UI v3:", results.web_ui_v3);
+      console.log("[PASS 12/14] Web UI v3.1:", results.web_ui_v3);
+
+      // 13. Native Offline Speech + TTS Engine Test
+      const vStat = await daemon.voiceStatus();
+      assert.equal(vStat.ok, true);
+      const vStart = await daemon.voiceStart({ mode: "live", speak_replies: false });
+      assert.equal(vStart.ok, true);
+      assert.equal(vStart.listening, true, `Expected native SAPI recognizer listening=true, error=${vStart.mic_error}`);
+      const vSpeak = await daemon.voiceSpeak("Maximum Velocity Voice Pilot ready", { interrupt: true });
+      assert.equal(vSpeak.ok, true);
+      await new Promise((r) => setTimeout(r, 150));
+      await daemon.voiceStopSpeaking();
+      const vStop = await daemon.voiceStop();
+      assert.equal(vStop.listening, false);
+      results.native_voice_engine = {
+        recognizer: vStart.recognizer,
+        voices: (vStat.voices || []).length,
+        listening: vStart.listening,
+        spoke: vSpeak.spoke
+      };
+      console.log("[PASS 13/14] Native Offline Speech + TTS Engine:", results.native_voice_engine);
+
+      // 14. VoicePilotAgent Live Speech-to-Action, Fast-Path Click, Readback & Stop Barge-In
+      const postUtterance = async (text) =>
+        fetch("http://127.0.0.1:18769/api/voice/utterance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, speak_replies: false })
+        }).then((r) => r.json());
+
+      const vNote = await postUtterance("Open Notepad and type Voice Pilot live E2E");
+      assert.equal(vNote.ok, true, `Expected voice notepad ok, got ${JSON.stringify(vNote)}`);
+      assert.equal(vNote.llm_tokens, 0);
+
+      await new Promise((r) => setTimeout(r, 350));
+      const vRead = await postUtterance("read screen");
+      assert.equal(vRead.ok, true);
+      assert(vRead.text.includes("Voice Pilot live E2E"), `Expected voice read screen to contain text, got "${vRead.text}"`);
+
+      const vClick = await postUtterance("click Edit");
+      assert.equal(vClick.ok, true, `Expected voice click Edit ok, got ${JSON.stringify(vClick)}`);
+      assert.equal(vClick.llm_tokens, 0);
+
+      const vStopCmd = await postUtterance("stop");
+      assert.equal(vStopCmd.stopped, true);
+      killAnyNotepad();
+
+      results.voice_pilot_e2e = {
+        notepad_ms: vNote.total_ms,
+        click_ms: vClick.total_ms,
+        read_ms: vRead.total_ms,
+        stop_barge_in: vStopCmd.stopped,
+        llm_tokens: 0
+      };
+      console.log("[PASS 14/14] VoicePilotAgent Live Speech-to-Action:", results.voice_pilot_e2e);
     } finally {
       uiProc.kill();
     }
 
     await daemon.clearOverlay().catch(() => {});
-    console.log("\n=== ALL 12 E2E TESTS PASSED ===");
+    console.log("\n=== ALL 14 E2E TESTS PASSED ===");
     console.log(JSON.stringify(results, null, 2));
   } finally {
     fs.writeFileSync(MACROS_FILE, macrosBackup, "utf8");

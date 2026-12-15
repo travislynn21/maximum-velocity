@@ -8,6 +8,7 @@ import { SkillDistiller } from "../agents/skill_distiller.mjs";
 import { PrivacyGuardian } from "../agents/privacy_guardian.mjs";
 import { ProgrammaticAgent } from "../agents/programmatic_agent.mjs";
 import { DemoRecorderAgent } from "../agents/demo_recorder_agent.mjs";
+import { VoicePilotAgent } from "../agents/voice_pilot_agent.mjs";
 
 export const AGENT_ROSTER = [
   { id: "reflex_router", name: "ReflexRouter", tier: "Tier -1", role: "Instant 0-token pattern & learned macro matcher" },
@@ -17,7 +18,8 @@ export const AGENT_ROSTER = [
   { id: "programmatic_agent", name: "ProgrammaticAgent", tier: "Fast-Path", role: "find_and_click, wait_for, clipboard & window control" },
   { id: "verifier_agent", name: "VerifierAgent", tier: "Post-Step", role: "AX/pixel delta tracking & tier escalation" },
   { id: "skill_distiller", name: "SkillDistiller", tier: "Learning", role: "Converts verified tasks into 0-token macros" },
-  { id: "demo_recorder", name: "DemoRecorderAgent", tier: "Show-Me-Once", role: "Records human clicks into reusable macros" }
+  { id: "demo_recorder", name: "DemoRecorderAgent", tier: "Show-Me-Once", role: "Records human clicks into reusable macros" },
+  { id: "voice_pilot", name: "VoicePilotAgent", tier: "Live Speech", role: "Offline Windows SAPI speech-to-action, TTS & live HUD" }
 ];
 
 export class MaxVelocityOrchestrator {
@@ -29,6 +31,13 @@ export class MaxVelocityOrchestrator {
     this.privacy = new PrivacyGuardian();
     this.programmatic = new ProgrammaticAgent();
     this.recorder = new DemoRecorderAgent();
+    this.voicePilot = new VoicePilotAgent({
+      orchestrator: this,
+      programmatic: this.programmatic,
+      privacy: this.privacy,
+      safety: this.safety,
+      reflex: this.reflex
+    });
   }
 
   listAgents() {
@@ -57,6 +66,56 @@ export class MaxVelocityOrchestrator {
     if (!noReflex && !dryRun) {
       const reflexHit = this.reflex.match(task);
       if (reflexHit.matched) {
+        if (reflexHit.programmatic) {
+          emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: 1 });
+          return this.voicePilot.executeProgrammaticFastPath(reflexHit.programmatic, reflexHit.macroId);
+        }
+        if (Array.isArray(reflexHit.chain)) {
+          emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: reflexHit.chain.length });
+          let lastRes = { ok: true };
+          let totalActions = 0;
+          for (let i = 0; i < reflexHit.chain.length; i++) {
+            const part = reflexHit.chain[i];
+            if (part.programmatic) {
+              lastRes = await this.voicePilot.executeProgrammaticFastPath(part.programmatic, part.macroId);
+              if (!lastRes.ok) return { ...lastRes, llm_tokens: 0, total_ms: Date.now() - runStart };
+              totalActions++;
+            } else if (Array.isArray(part.steps)) {
+              for (const step of part.steps) {
+                const check = this.safety.inspectAction(step, [], allowHighRisk);
+                if (!check.safe) {
+                  return { ok: false, tier: -1, status: `blocked:${check.reason}`, llm_tokens: 0, total_ms: Date.now() - runStart };
+                }
+              }
+              await daemon.resetOverride();
+              await daemon.arm();
+              try {
+                lastRes = await daemon.actBatch(part.steps, { allowHighRisk, showOverlay: true });
+              } finally {
+                await daemon.disarm().catch(() => {});
+              }
+              totalActions += lastRes.completed_steps || 0;
+              if (!lastRes.ok) {
+                return { ok: false, tier: -1, status: `error:${lastRes.error || "chain_step_failed"}`, llm_tokens: 0, total_ms: Date.now() - runStart };
+              }
+              if (i < reflexHit.chain.length - 1 && part.steps.some((s) => s.op === "launch_app" || s.op === "focus_window")) {
+                await new Promise((r) => setTimeout(r, 700));
+              }
+            }
+          }
+          return {
+            ok: true,
+            tier: -1,
+            source: reflexHit.source,
+            macro_id: reflexHit.macroId,
+            status: "done",
+            llm_tokens: 0,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            total_actions: totalActions,
+            total_ms: Date.now() - runStart
+          };
+        }
         emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: reflexHit.steps.length });
 
         for (const step of reflexHit.steps) {

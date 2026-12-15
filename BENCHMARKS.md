@@ -4,22 +4,24 @@ All numbers below were measured directly on live Windows 11 hardware (**12th Gen
 
 ---
 
-## 1. v3.0 End-to-End Suite (`node ./tests/run_e2e_suite.mjs`) — 12/12 Passed
+## 1. v3.1 End-to-End Suite (`node ./tests/run_e2e_suite.mjs`) — 14/14 Passed
 
 | # | Test | Measured Result |
 | :---: | :--- | :--- |
-| **1** | **Daemon Footprint** | **65.67 MB** working set (`MaxVelocityDaemon.exe`, `1920×1080`) |
-| **2** | **Real Notepad UIA + Read-Back** | **42 UIA elements** in **77 ms**, `read_back_ok: true` |
-| **3** | **Tier 1 WinRT OCR (Warm)** | **77 ms**, `18` lines, **0 GPU VRAM** |
-| **4** | **Tier 2 Adaptive ROI SoM Capture** | **30 ms**, `768×425` JPEG, **27,131 bytes** (`~26.5 KB`) |
+| **1** | **Daemon Footprint** | **69.87 MB** working set (`MaxVelocityDaemon.exe`, `1920×1080`) |
+| **2** | **Real Notepad UIA + Read-Back** | **37 UIA elements** in **80 ms**, `read_back_ok: true` |
+| **3** | **Tier 1 WinRT OCR (Warm)** | **49 ms**, `17` lines, **0 GPU VRAM** |
+| **4** | **Tier 2 Adaptive ROI SoM Capture** | **39 ms**, `768×425` JPEG, **27,641 bytes** (`~27 KB`) |
 | **5** | **SafetySentinel Deterministic Blocks** | `3/3` blocked (`rm -rf /`, `format C:`, `reg delete HKLM\Software`) |
-| **6** | **Direct UIA `find_and_click` + `wait_for`** | `smart_click(26)[uia_invoke]` (coordinate-free!), `wait_ms: 1590` |
+| **6** | **Direct UIA `find_and_click` + `wait_for`** | `smart_click(26)[uia_invoke]` (coordinate-free!), `wait_ms: 1473` |
 | **7** | **Live On-Device Privacy Blackout** | `redacted: true`, `elements_exposed: 0` |
-| **8** | **Live Clipboard Round-Trip** | `ok: true`, instant `get`/`set` |
-| **9** | **Tier -1 Reflex + SkillDistiller** | **8 agents**, **2,210 ms** end-to-end, **0 LLM tokens** |
-| **10** | **MCP v3 Server** | `12` tools, `4` resources, `2` prompts verified via JSON-RPC |
+| **8** | **Live Clipboard Round-Trip** | `ok: true`, instant `get`/`set` (`25` chars) |
+| **9** | **Tier -1 Reflex + SkillDistiller** | **9 agents**, **2,200 ms** end-to-end, **0 LLM tokens** |
+| **10** | **MCP v3.1 Server** | `13` tools, `4` resources, `2` prompts verified via JSON-RPC |
 | **11** | **1-Click MCP Auto-Installer** | `2` clients installed cleanly with automatic `.bak` backup |
-| **12** | **Web Command Center v3** | HTTP `200`, `8` agents, `11` default privacy blackout rules |
+| **12** | **Web Command Center v3.1** | HTTP `200`, `9` agents, `11` default privacy blackout rules |
+| **13** | **Native Offline Speech + TTS Engine** | `MS-1033-80-DESK`, `2` voices (`Microsoft David` / `Zira`), `listening: true`, `spoke: true` |
+| **14** | **VoicePilotAgent Live Speech-to-Action** | Notepad macro `2,141 ms`, voice `click Edit` **`128 ms`**, voice `read screen` **`36 ms`**, `stop_barge_in: true`, **0 LLM tokens** |
 
 ---
 

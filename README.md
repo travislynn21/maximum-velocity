@@ -1,6 +1,6 @@
-# Maximum Velocity v3.0
+# Maximum Velocity v3.1 — Live Voice Pilot
 
-**Ultra-low-compute, 8-agent local AI desktop operator & universal 12-tool MCP server for Windows.**
+**Ultra-low-compute, 9-agent local AI & offline live speech desktop operator + universal 13-tool MCP server for Windows.**
 
 Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** delivers **faster, safer, more accurate** Windows desktop control for **100% free local AI** (**LM Studio, Ollama, llama.cpp**) and **any MCP client** (**Claude Desktop, Cursor, Windsurf, LM Studio**).
 
@@ -15,6 +15,7 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 | Capability | OpenAI Skydive | Maximum Velocity v3.0 |
 | :--- | :--- | :--- |
 | **Platform & Cost** | macOS only, paid Pro/Business tier | **Windows 10/11 + Universal MCP, 100% Free (MIT)** |
+| **Live Voice Pilot** | Cloud transcription | **100% Offline Windows SAPI Speech + TTS + HUD Subtitles + 40+ 0-token voice reflexes** |
 | **On-Device Privacy Blackout** | Missing (streams whole desktop) | **Pixel + UIA Blackout Shield** masks `1Password`, `Bank`, `MetaMask`, `.env` before OCR/Vision |
 | **Clicking Accuracy** | Visual pixel guessing | **Direct UIA `InvokePattern` + `ValuePattern`** (`smart_click` / `set_value`) + Win32 fallback |
 | **Slow-App Reliability** | Synchronous video stream lag | **Event-driven `maxvel_wait_for` + programmatic clipboard & window snapping** |
@@ -27,8 +28,8 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 
 1. Install **Node.js 20+** and the **.NET Desktop SDK (8, 9, or 10)**.
 2. Double-click **`SETUP.bat`** *(first time only — installs dependencies and compiles `MaxVelocityDaemon.exe` for your `.NET` version)*.
-3. Double-click **`INSTALL_MCP.bat`** *(optional — 1-click installs all 12 MCP tools into LM Studio, Claude Desktop, Cursor, or Windsurf)*.
-4. Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`** to open the desktop Command Center!
+3. Double-click **`INSTALL_MCP.bat`** *(optional — 1-click installs all 13 MCP tools into LM Studio, Claude Desktop, Cursor, or Windsurf)*.
+4. Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`** to open the desktop Command Center and click **Start Live Voice**!
 
 ---
 
@@ -58,9 +59,9 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 
 ---
 
-## The 8 Specialized Agents
+## The 9 Specialized Agents
 
-1. **`ReflexRouter`** (`agents/reflex_router.mjs`) — Tier -1 instant 0-token matcher for deterministic & learned workflows.
+1. **`ReflexRouter`** (`agents/reflex_router.mjs`) — Tier -1 instant 0-token matcher for deterministic reflexes, 40+ voice shortcuts, multi-step chaining, & learned workflows.
 2. **`PrivacyGuardian`** (`agents/privacy_guardian.mjs`) — Syncs on-device window blackout masks & scrubs secrets (`sk-`, `ghp_`, private keys) before LLM calls.
 3. **`SafetySentinel`** (`agents/safety_sentinel.mjs`) — Synchronous pre-execution guard blocking destructive commands, utilities, and high-impact buttons.
 4. **`OperatorAgent`** (`agents/operator_agent.mjs`) — Pinned KV-cache streaming Micro-DSL planner (`ACT invoke`, `ACT set`, `ACT waitfor`, `ACT clip`, etc.).
@@ -68,14 +69,29 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 6. **`VerifierAgent`** (`agents/verifier_agent.mjs`) — Tracks UI/pixel deltas and escalates perception (`UIA → WinRT OCR → ROI SoM Vision`) only when needed.
 7. **`SkillDistiller`** (`agents/skill_distiller.mjs`) — Automatically compiles successful multi-step runs into reusable zero-token macros.
 8. **`DemoRecorderAgent`** (`agents/demo_recorder_agent.mjs`) — "Show Me Once" click recorder (skips blackout windows & passwords).
+9. **`VoicePilotAgent`** (`agents/voice_pilot_agent.mjs`) — Always-live / wake-word / push-to-talk offline Windows SAPI speech-to-action, spoken TTS replies, echo/barge-in stop, & live desktop subtitle HUD.
 
 ---
 
-## Universal 12-Tool MCP Server (`v3.0.0`)
+## Live Voice Pilot Cheat Sheet (0 AI Tokens)
+
+Click **Start Live Voice** in the Command Center (or call `maxvel_voice`) and just speak naturally:
+
+- **Launch & Browse:** `"open calculator"`, `"open notepad and type hello"`, `"google weather today"`, `"go to github"`
+- **Direct Button Clicking:** `"click Edit"`, `"click Save"`, `"press File"` (invokes UIA directly in ~128 ms!)
+- **Window Control:** `"snap left"`, `"snap right"`, `"maximize"`, `"minimize notepad"`, `"close calculator"`, `"show desktop"`
+- **Editing & Tabs:** `"copy"`, `"paste"`, `"undo"`, `"new tab"`, `"close tab"`, `"next tab"`, `"scroll down"`, `"zoom in"`
+- **Media & Screen:** `"volume up"`, `"volume down"`, `"mute"`, `"play pause"`, `"read screen"`, `"read clipboard"`
+- **Multi-Step Chaining:** `"open notepad then snap left"`, `"copy then paste"`
+- **Instant Stop:** Say **`"stop"`**, **`"abort"`**, or **`"cancel"`** at any moment (even while it is speaking!) to freeze execution immediately.
+
+---
+
+## Universal 13-Tool MCP Server (`v3.1.0`)
 
 Install into **LM Studio, Claude Desktop, Cursor, or Windsurf** via `INSTALL_MCP.bat`, `node ./cli/install_mcp.mjs`, or the **Connect MCP** GUI tab:
 
-- **12 Tools:** `maxvel_perceive`, `maxvel_find_and_click`, `maxvel_act_batch`, `maxvel_wait_for`, `maxvel_read_screen`, `maxvel_clipboard`, `maxvel_windows`, `maxvel_annotate`, `maxvel_run_task`, `maxvel_macros`, `maxvel_privacy_zones`, `maxvel_stop`
+- **13 Tools:** `maxvel_perceive`, `maxvel_find_and_click`, `maxvel_act_batch`, `maxvel_wait_for`, `maxvel_read_screen`, `maxvel_clipboard`, `maxvel_windows`, `maxvel_annotate`, `maxvel_run_task`, `maxvel_macros`, `maxvel_privacy_zones`, `maxvel_stop`, `maxvel_voice`
 - **4 Resources:** `maxvel://screen/active`, `maxvel://macros`, `maxvel://privacy`, `maxvel://agents`
 - **2 Prompts:** `automate-desktop-task`, `coach-me-on-active-app`
 

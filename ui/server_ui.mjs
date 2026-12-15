@@ -11,6 +11,7 @@ import { ReflexRouter } from "../agents/reflex_router.mjs";
 import { PrivacyGuardian } from "../agents/privacy_guardian.mjs";
 import { DemoRecorderAgent } from "../agents/demo_recorder_agent.mjs";
 import { ProgrammaticAgent } from "../agents/programmatic_agent.mjs";
+import { VoicePilotAgent } from "../agents/voice_pilot_agent.mjs";
 import { buildServerEntry, installMcpClient, scanMcpStatus } from "../cli/install_mcp.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,22 @@ const recorder = new DemoRecorderAgent();
 const programmatic = new ProgrammaticAgent();
 const sseClients = new Set();
 let activeRunPromise = null;
+
+function broadcast(event, data) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) {
+    try { res.write(payload); } catch { sseClients.delete(res); }
+  }
+}
+
+const voicePilot = new VoicePilotAgent({
+  orchestrator,
+  programmatic,
+  privacy,
+  safety: orchestrator.safety,
+  reflex,
+  onEvent: (ev) => broadcast("voice", ev)
+});
 
 function isLocalOrigin(origin) {
   if (!origin) return true;
@@ -62,13 +79,6 @@ function validateLoopbackApiBase(apiBase) {
     throw new HttpError(400, "api_base must target localhost / 127.0.0.1.");
   }
   return parsed.toString().replace(/\/$/, "");
-}
-
-function broadcast(event, data) {
-  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of sseClients) {
-    try { res.write(payload); } catch { sseClients.delete(res); }
-  }
 }
 
 async function readJson(req, maxBytes = 65536) {
@@ -138,10 +148,11 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       dHealth = { ok: false, error: e.message };
     }
-    const [lmstudio, ollama, llamacpp] = await Promise.all([
+    const [lmstudio, ollama, llamacpp, voice] = await Promise.all([
       probeProvider("http://127.0.0.1:1234/v1"),
       probeProvider("http://127.0.0.1:11434/v1"),
-      probeProvider("http://127.0.0.1:8080/v1")
+      probeProvider("http://127.0.0.1:8080/v1"),
+      voicePilot.getStatus()
     ]);
     sendJson(res, 200, {
       ok: true,
@@ -151,8 +162,90 @@ const server = http.createServer(async (req, res) => {
       macros: reflex.listMacros(),
       privacy: privacy.listPatterns(),
       agents: orchestrator.listAgents(),
-      mcp_clients: scanMcpStatus()
+      mcp_clients: scanMcpStatus(),
+      voice
     });
+    return;
+  }
+
+  if (req.method === "GET" && url === "/api/voice/status") {
+    sendJson(res, 200, await voicePilot.getStatus());
+    return;
+  }
+
+  if (req.method === "POST" && url === "/api/voice/start") {
+    if (!requireJsonContentType(req, res)) return;
+    try {
+      const body = await readJson(req);
+      const status = await voicePilot.start({
+        mode: typeof body.mode === "string" ? body.mode : "live",
+        wakeWord: typeof body.wake_word === "string" ? body.wake_word : undefined,
+        speakReplies: body.speak_replies !== undefined ? Boolean(body.speak_replies) : undefined,
+        voice: typeof body.voice === "string" ? body.voice : undefined,
+        rate: body.rate !== undefined ? Number(body.rate) : undefined,
+        computeMode: typeof body.compute_mode === "string" ? body.compute_mode : undefined
+      });
+      sendJson(res, 200, status);
+    } catch (e) {
+      sendJson(res, e.status || 500, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url === "/api/voice/stop") {
+    if (!requireJsonContentType(req, res)) return;
+    try {
+      const status = await voicePilot.stop();
+      sendJson(res, 200, status);
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url === "/api/voice/speak") {
+    if (!requireJsonContentType(req, res)) return;
+    try {
+      const body = await readJson(req);
+      if (typeof body.text !== "string") throw new HttpError(400, "text must be a string.");
+      const resSp = await voicePilot.speak(body.text, {
+        interrupt: body.interrupt !== false,
+        voice: typeof body.voice === "string" ? body.voice : undefined,
+        rate: body.rate !== undefined ? Number(body.rate) : undefined
+      });
+      sendJson(res, 200, resSp);
+    } catch (e) {
+      sendJson(res, e.status || 500, { ok: false, error: e.message });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url === "/api/voice/utterance") {
+    if (!requireJsonContentType(req, res)) return;
+    try {
+      const body = await readJson(req);
+      if (typeof body.text !== "string" || !body.text.trim()) {
+        throw new HttpError(400, "text must be a non-empty string.");
+      }
+      const lower = body.text.trim().toLowerCase();
+      const isStop = ["stop", "abort", "cancel", "freeze", "emergency stop", "stop listening"].includes(lower);
+      if (!isStop && activeRunPromise) {
+        sendJson(res, 409, { ok: false, error: "Another task is currently running." });
+        return;
+      }
+      const p = voicePilot.handleUtterance(body.text, {
+        source: typeof body.source === "string" ? body.source : "ui_voice",
+        confidence: typeof body.confidence === "number" ? body.confidence : 1.0,
+        speakReplies: body.speak_replies !== undefined ? Boolean(body.speak_replies) : undefined
+      });
+      if (!isStop) activeRunPromise = p;
+      const result = await p;
+      if (!isStop) activeRunPromise = null;
+      sendJson(res, 200, result);
+    } catch (e) {
+      activeRunPromise = null;
+      sendJson(res, e.status || 500, { ok: false, error: e.message });
+    }
     return;
   }
 
@@ -422,6 +515,7 @@ const server = http.createServer(async (req, res) => {
     try {
       await daemon.ensure();
       await daemon.stop();
+      await voicePilot.stopSpeakingOnly();
       await daemon.clearOverlay();
       broadcast("stopped", { ts: Date.now() });
       sendJson(res, 200, { ok: true, stopped: true });

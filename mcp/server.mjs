@@ -16,15 +16,19 @@ import { MaxVelocityOrchestrator } from "../core/orchestrator.mjs";
 import { ReflexRouter } from "../agents/reflex_router.mjs";
 import { PrivacyGuardian } from "../agents/privacy_guardian.mjs";
 import { ProgrammaticAgent } from "../agents/programmatic_agent.mjs";
+import { SafetySentinel } from "../agents/safety_sentinel.mjs";
+import { VoicePilotAgent } from "../agents/voice_pilot_agent.mjs";
 
 const orchestrator = new MaxVelocityOrchestrator();
 const reflex = new ReflexRouter();
 const privacy = new PrivacyGuardian();
 const programmatic = new ProgrammaticAgent();
+const safety = new SafetySentinel();
+const voicePilot = new VoicePilotAgent({ orchestrator, programmatic, privacy, safety, reflex });
 let runLock = Promise.resolve();
 
 const server = new Server(
-  { name: "maximum-velocity", version: "3.0.0" },
+  { name: "maximum-velocity", version: "3.1.0" },
   { capabilities: { tools: {}, resources: {}, prompts: {} } }
 );
 
@@ -181,6 +185,23 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: "maxvel_stop",
       description: "Emergency stop: immediately halts any active desktop automation, disarms daemon, and clears screen overlays.",
       inputSchema: { type: "object", properties: {} }
+    },
+    {
+      name: "maxvel_voice",
+      description: "Control Live Voice Pilot (offline Windows SAPI speech-to-action, spoken TTS feedback, live desktop subtitle HUD): start listening, stop, get status, speak text, or run a spoken command.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["start", "stop", "status", "speak", "command"] },
+          mode: { type: "string", enum: ["live", "wake", "ptt"], description: "Listening mode: always-live, wake-word, or push-to-talk (Ctrl+Shift+Space / Right Alt)." },
+          wake_word: { type: "string" },
+          speak_replies: { type: "boolean" },
+          voice: { type: "string" },
+          rate: { type: "number" },
+          text: { type: "string", description: "Speech text for action='speak' or spoken utterance for action='command'." }
+        },
+        required: ["action"]
+      }
     }
   ]
 }));
@@ -391,6 +412,43 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
 
+    if (name === "maxvel_voice") {
+      if (args.action === "status") {
+        const res = await voicePilot.getStatus();
+        return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+      }
+      if (args.action === "start") {
+        const res = await voicePilot.start({
+          mode: args.mode,
+          wake_word: args.wake_word,
+          speak_replies: args.speak_replies,
+          voice: args.voice,
+          rate: args.rate
+        });
+        return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+      }
+      if (args.action === "stop") {
+        const res = await voicePilot.stop();
+        return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+      }
+      if (args.action === "speak") {
+        const res = await voicePilot.speak(args.text || "", { voice: args.voice, rate: args.rate });
+        return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+      }
+      if (args.action === "command") {
+        const next = runLock.then(() =>
+          voicePilot.handleUtterance(args.text || "", {
+            source: "mcp_voice",
+            speakReplies: args.speak_replies ?? false
+          })
+        );
+        runLock = next.catch(() => {});
+        const res = await next;
+        return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+      }
+      throw new Error(`Unsupported maxvel_voice action: ${args.action}`);
+    }
+
     throw new Error(`Unknown tool: ${name}`);
   } catch (err) {
     return { isError: true, content: [{ type: "text", text: `Error (${name}): ${err.message}` }] };
@@ -402,7 +460,7 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => ({
     { uri: "maxvel://screen/active", name: "Active Window UI Tree", mimeType: "application/json" },
     { uri: "maxvel://macros", name: "Zero-Token Reflex & Learned Macros", mimeType: "application/json" },
     { uri: "maxvel://privacy", name: "Privacy Blackout Patterns", mimeType: "application/json" },
-    { uri: "maxvel://agents", name: "Maximum Velocity 8-Agent Roster", mimeType: "application/json" }
+    { uri: "maxvel://agents", name: "Maximum Velocity 9-Agent Roster", mimeType: "application/json" }
   ]
 }));
 
