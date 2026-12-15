@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "macros": [
+    {
+      "id": "builtin-notepad-type",
+      "pattern": "open notepad and type",
+      "description": "Launch Windows Notepad, wait for focus, and type exact text with 0 LLM tokens.",
+      "uses": 0,
+      "steps": [
+        { "op": "launch_app", "app": "notepad.exe" },
+        { "op": "wait", "ms": 1300 },
+        { "op": "focus_window", "title_contains": "Notepad" },
+        { "op": "hotkey", "keys": ["ctrl", "n"] },
+        { "op": "wait", "ms": 300 },
+        { "op": "type", "text": "${payload}" }
+      ]
+    },
+    {
+      "id": "builtin-calc-launch",
+      "pattern": "open calculator",
+      "description": "Launch Windows Calculator with 0 LLM tokens.",
+      "uses": 0,
+      "steps": [
+        { "op": "launch_app", "app": "calc.exe" }
+      ]
+    },
+    {
+      "id": "builtin-browser-tab",
+      "pattern": "new browser tab",
+      "description": "Open a new browser tab via Ctrl+T.",
+      "uses": 0,
+      "steps": [
+        { "op": "hotkey", "keys": ["ctrl", "t"] }
+      ]
+    }
+  ]
+}

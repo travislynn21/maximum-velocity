@@ -1,0 +1,83 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = path.resolve(__dirname, "..");
+export const DAEMON_URL = process.env.SKYDIVE_DAEMON_URL || "http://127.0.0.1:18765";
+export const DAEMON_EXE = path.join(REPO_ROOT, "bin", "SkyDiveDaemon.exe");
+
+async function request(endpoint, init = {}, timeoutMs = 15000) {
+  const res = await fetch(`${DAEMON_URL}${endpoint}`, {
+    ...init,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Daemon ${endpoint} HTTP ${res.status}: ${text}`);
+  return JSON.parse(text);
+}
+
+export async function ensureDaemon() {
+  try {
+    const h = await request("/health", {}, 1500);
+    if (h?.ok) return h;
+  } catch {}
+
+  if (!fs.existsSync(DAEMON_EXE)) {
+    throw new Error(`SkyDiveDaemon.exe not found at ${DAEMON_EXE}. Run scripts/setup.ps1 first.`);
+  }
+
+  const child = spawn(DAEMON_EXE, [], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true
+  });
+  child.unref();
+
+  const deadline = Date.now() + 7000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 200));
+    try {
+      const h = await request("/health", {}, 1200);
+      if (h?.ok) return h;
+    } catch {}
+  }
+  throw new Error(`Timed out waiting for SkyDiveDaemon at ${DAEMON_URL}`);
+}
+
+export const daemon = {
+  ensure: ensureDaemon,
+  health: () => request("/health"),
+  metrics: () => request("/metrics"),
+  status: () => request("/status"),
+  arm: () => request("/arm", { method: "POST" }),
+  disarm: () => request("/disarm", { method: "POST" }),
+  resetOverride: () => request("/reset_override", { method: "POST" }),
+  perceive: ({ diff = true, ocrFallback = true, maxElements = 90, budgetMs = 150 } = {}) =>
+    request(`/perceive?diff=${diff}&ocr_fallback=${ocrFallback}&max_elements=${maxElements}&budget_ms=${budgetMs}`),
+  ocr: (fullScreen = false) => request(`/ocr?full_screen=${fullScreen}`),
+  readText: () => request("/read_text"),
+  capture: ({ maxWidth = 768, quality = 65, som = true, fullScreen = false } = {}) =>
+    request(`/capture?max_width=${maxWidth}&quality=${quality}&som=${som}&full_screen=${fullScreen}`),
+  actOne: (action, { allowHighRisk = false, showOverlay = true } = {}) =>
+    request("/act_one", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, allow_high_risk: allowHighRisk, show_overlay: showOverlay })
+    }),
+  actBatch: (actions, { allowHighRisk = false, showOverlay = true } = {}) =>
+    request("/act", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actions, allow_high_risk: allowHighRisk, show_overlay: showOverlay })
+    }),
+  overlay: (items, { append = false, ttlMs = 3500 } = {}) =>
+    request("/overlay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, append, ttl_ms: ttlMs })
+    }),
+  clearOverlay: () => request("/overlay/clear", { method: "POST" }),
+  shutdown: () => request("/shutdown", { method: "POST" })
+};

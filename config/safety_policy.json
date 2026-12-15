@@ -1,0 +1,36 @@
+{
+  "blocked_text_patterns": [
+    "rm\\s+-rf",
+    "del\\s+/[fsq]",
+    "rmdir\\s+/s",
+    "format\\s+[a-z]:",
+    "remove-item\\s+.*-recurse",
+    "shutdown\\s+/",
+    "reg\\s+delete",
+    "cipher\\s+/w",
+    "diskpart",
+    "bcdedit",
+    "powershell\\s+.*-enc",
+    "mkfs\\.",
+    "dd\\s+if="
+  ],
+  "blocked_ui_labels": [
+    "delete permanently",
+    "empty recycle bin",
+    "confirm transfer",
+    "send money",
+    "wire transfer",
+    "format disk",
+    "erase all",
+    "factory reset"
+  ],
+  "blocked_launch_apps": [
+    "diskpart",
+    "bcdedit",
+    "cipher",
+    "format"
+  ],
+  "blocked_hotkeys": [
+    ["ctrl", "alt", "delete"]
+  ]
+}

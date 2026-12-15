@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SkyDive-Local v2 — Command Center</title>
+  <style>
+    :root { --bg:#0a0f1a; --card:#11192b; --line:#1f2d47; --txt:#e2ecf8; --muted:#7f93b2; --cyan:#00e5ff; --lime:#00f08c; --red:#ff4655; --amber:#ffa014; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--line); background:#0d1422; }
+    .brand { font-weight:700; letter-spacing:.04em; color:var(--cyan); font-size:17px; }
+    .badges { display:flex; gap:10px; font-size:12px; }
+    .pill { padding:4px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); color:var(--muted); }
+    .pill.ok { border-color:var(--lime); color:var(--lime); }
+    main { display:grid; grid-template-columns:1.25fr 1fr; gap:16px; padding:16px 20px; max-width:1400px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+    h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+    .row { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+    input, select, button { font:inherit; border-radius:8px; border:1px solid var(--line); background:#0b111e; color:var(--txt); padding:9px 11px; }
+    input[type=text] { flex:1; min-width:220px; }
+    button { cursor:pointer; font-weight:600; }
+    button.primary { background:linear-gradient(135deg,#00b4d8,#00e5ff); color:#051018; border:none; }
+    button.stop { background:var(--red); color:#fff; border:none; }
+    button.ghost:hover { border-color:var(--cyan); }
+    .log { height:320px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#070b14; border:1px solid var(--line); border-radius:8px; padding:10px; line-height:1.5; }
+    .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
+    .stat { background:#0b111e; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+    .stat .k { font-size:11px; color:var(--muted); }
+    .stat .v { font-size:16px; font-weight:700; color:var(--cyan); margin-top:2px; }
+    img.preview { width:100%; border-radius:8px; border:1px solid var(--line); background:#070b14; min-height:220px; object-fit:contain; }
+    .macros { max-height:180px; overflow:auto; font-size:12px; }
+    .macro { display:flex; justify-content:space-between; padding:6px 8px; border-bottom:1px solid var(--line); cursor:pointer; }
+    .macro:hover { background:#162038; }
+    @media (max-width:960px) { main { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">SKYDIVE-LOCAL v2 // LOW-COMPUTE OPERATOR</div>
+    <div class="badges">
+      <span id="b-daemon" class="pill">Daemon: checking...</span>
+      <span id="b-llm" class="pill">LLM: checking...</span>
+      <button class="stop" onclick="emergencyStop()">STOP (ESC x2)</button>
+    </div>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Mission Control</h2>
+      <div class="row">
+        <input id="task" type="text" placeholder="e.g. Open Notepad and type Hello World" />
+        <button class="ghost" onclick="startVoice()" title="Voice command">Voice</button>
+        <button class="primary" onclick="runTask()">Execute</button>
+      </div>
+      <div class="row">
+        <select id="provider"></select>
+        <select id="model"></select>
+        <select id="mode">
+          <option value="balanced">Balanced (Tier -1/0/1/2)</option>
+          <option value="fast">Fast (UIA + OCR Only)</option>
+          <option value="vision">Vision (ROI SoM)</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
+          <input id="dryRun" type="checkbox" /> Overlay Dry-Run
+        </label>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">Daemon RAM</div><div id="s-ram" class="v">--</div></div>
+        <div class="stat"><div class="k">Last Tier</div><div id="s-tier" class="v">--</div></div>
+        <div class="stat"><div class="k">Tokens Used</div><div id="s-tok" class="v">0</div></div>
+        <div class="stat"><div class="k">Total Time</div><div id="s-ms" class="v">--</div></div>
+      </div>
+      <h2>Live Multi-Agent Stream</h2>
+      <div id="log" class="log"></div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;">Active Window ROI (Set-of-Mark)</h2>
+        <button class="ghost" onclick="refreshPreview()">Refresh ROI</button>
+      </div>
+      <img id="preview" class="preview" alt="Click Refresh ROI to capture active window" />
+      <h2 style="margin-top:14px;">Zero-Token Reflex & Learned Macros</h2>
+      <div id="macros" class="macros"></div>
+    </section>
+  </main>
+
+  <script>
+    const logEl = document.getElementById("log");
+    const addLog = (msg, color = "#e2ecf8") => {
+      const line = document.createElement("div");
+      line.style.color = color;
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    };
+
+    const es = new EventSource("/api/events");
+    es.addEventListener("step", (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.type === "reflex_hit") addLog(`Tier -1 Reflex matched ${ev.macroId} (0 tokens)`, "#00f08c");
+      else if (ev.type === "llm_ready") addLog(`Connected ${ev.provider} :: ${ev.model}`, "#00e5ff");
+      else if (ev.type === "step_done") addLog(`Step ${ev.step} [T${ev.perception_tier}] perceive=${ev.perceive_ms}ms ttft=${ev.ttft_ms}ms llm=${ev.llm_ms}ms tok=${ev.prompt_tokens}+${ev.completion_tokens} | ${ev.status}`);
+    });
+    es.addEventListener("stopped", () => addLog("EMERGENCY STOP triggered.", "#ff4655"));
+    es.addEventListener("error", (e) => {
+      if (e.data) {
+        try { addLog(`Error: ${JSON.parse(e.data).error}`, "#ff4655"); } catch {}
+      }
+    });
+
+    let providersCache = {};
+    async function apiJson(url, opts = {}) {
+      const res = await fetch(url, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function refreshHealth() {
+      try {
+        const res = await apiJson("/api/health");
+        const d = res.daemon || {};
+        const bd = document.getElementById("b-daemon");
+        bd.textContent = d.ok ? `Daemon: ${d.screen_w}x${d.screen_h}` : "Daemon: OFFLINE";
+        bd.className = "pill " + (d.ok ? "ok" : "");
+        if (d.ram_mb != null) document.getElementById("s-ram").textContent = `${d.ram_mb} MB`;
+
+        providersCache = res.providers || {};
+        const provSel = document.getElementById("provider");
+        provSel.innerHTML = "";
+        let onlineCount = 0;
+        for (const [name, info] of Object.entries(providersCache)) {
+          if (info && info.models?.length) {
+            onlineCount++;
+            const opt = document.createElement("option");
+            opt.value = info.baseUrl;
+            opt.textContent = `${name} (${info.models.length})`;
+            provSel.appendChild(opt);
+          }
+        }
+        const bl = document.getElementById("b-llm");
+        bl.textContent = onlineCount ? `LLM: ${onlineCount} online` : "LLM: offline (Reflex still active)";
+        bl.className = "pill " + (onlineCount ? "ok" : "");
+        populateModels();
+
+        const macrosEl = document.getElementById("macros");
+        macrosEl.innerHTML = "";
+        for (const m of (res.macros || [])) {
+          const div = document.createElement("div");
+          div.className = "macro";
+          const s1 = document.createElement("span");
+          s1.textContent = m.pattern || "";
+          const s2 = document.createElement("span");
+          s2.style.color = "var(--muted)";
+          s2.textContent = `uses: ${m.uses || 0}`;
+          div.appendChild(s1);
+          div.appendChild(s2);
+          div.onclick = () => { document.getElementById("task").value = m.pattern || ""; };
+          macrosEl.appendChild(div);
+        }
+      } catch (err) {
+        addLog(`Health check error: ${err.message}`, "#ff4655");
+      }
+    }
+
+    function populateModels() {
+      const base = document.getElementById("provider").value;
+      const modSel = document.getElementById("model");
+      modSel.innerHTML = "";
+      const match = Object.values(providersCache).find(p => p && p.baseUrl === base);
+      for (const id of (match?.models || [])) {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = id;
+        modSel.appendChild(opt);
+      }
+    }
+    document.getElementById("provider").onchange = populateModels;
+
+    async function refreshPreview() {
+      try {
+        const cap = await apiJson("/api/preview");
+        if (cap.base64_jpeg) document.getElementById("preview").src = `data:image/jpeg;base64,${cap.base64_jpeg}`;
+      } catch (err) {
+        addLog(`Preview failed: ${err.message}`, "#ff4655");
+      }
+    }
+
+    async function emergencyStop() {
+      try { await apiJson("/api/stop", { method: "POST" }); } catch (err) { addLog(`Stop failed: ${err.message}`, "#ff4655"); }
+    }
+
+    async function runTask() {
+      const task = document.getElementById("task").value.trim();
+      if (!task) return;
+      addLog(`Starting: "${task}"`, "#ffa014");
+      try {
+        const res = await apiJson("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            task,
+            mode: document.getElementById("mode").value,
+            dry_run: document.getElementById("dryRun").checked,
+            api_base: document.getElementById("provider").value,
+            model: document.getElementById("model").value
+          })
+        });
+        document.getElementById("s-tier").textContent = `Tier ${res.tier ?? "-"}`;
+        document.getElementById("s-tok").textContent = String(res.llm_tokens ?? 0);
+        document.getElementById("s-ms").textContent = `${res.total_ms ?? 0} ms`;
+        addLog(`Finished: ${res.status} (${res.total_ms}ms, ${res.llm_tokens} tokens)`, res.ok ? "#00f08c" : "#ff4655");
+        refreshHealth();
+      } catch (err) {
+        addLog(`Run error: ${err.message}`, "#ff4655");
+      }
+    }
+
+    function startVoice() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { addLog("Web SpeechRecognition unavailable in this browser.", "#ffa014"); return; }
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.onresult = (e) => {
+        document.getElementById("task").value = e.results[0][0].transcript;
+        runTask();
+      };
+      rec.onerror = (e) => addLog(`Voice error: ${e.error}`, "#ff4655");
+      rec.start();
+      addLog("Listening for voice command...", "#00e5ff");
+    }
+
+    refreshHealth();
+  </script>
+</body>
+</html>

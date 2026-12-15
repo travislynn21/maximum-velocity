@@ -1,0 +1,9 @@
+bin/
+obj/
+daemon/bin/
+daemon/obj/
+node_modules/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

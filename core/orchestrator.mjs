@@ -1,0 +1,241 @@
+import { daemon } from "../core/daemon_client.mjs";
+import { discoverLlm } from "../core/llm_client.mjs";
+import { SafetySentinel } from "../agents/safety_sentinel.mjs";
+import { ReflexRouter } from "../agents/reflex_router.mjs";
+import { OperatorAgent } from "../agents/operator_agent.mjs";
+import { VerifierAgent } from "../agents/verifier_agent.mjs";
+import { SkillDistiller } from "../agents/skill_distiller.mjs";
+
+export class SkyDiveOrchestrator {
+  constructor() {
+    this.safety = new SafetySentinel();
+    this.reflex = new ReflexRouter();
+    this.operator = new OperatorAgent();
+    this.distiller = new SkillDistiller();
+  }
+
+  async runTask({
+    task,
+    mode = "balanced",
+    maxSteps = 10,
+    dryRun = false,
+    allowHighRisk = false,
+    noReflex = false,
+    apiBase = "",
+    model = "",
+    onEvent = () => {}
+  }) {
+    const runStart = Date.now();
+    const health = await daemon.ensure();
+    const emit = (type, data = {}) => onEvent({ type, ts: Date.now(), ...data });
+
+    emit("daemon_ready", { screen: `${health.screen_w}x${health.screen_h}`, ram_mb: health.ram_mb });
+
+    // Tier -1: Deterministic Reflex / Learned Macro check (0 LLM tokens!)
+    if (!noReflex && !dryRun) {
+      const reflexHit = this.reflex.match(task);
+      if (reflexHit.matched) {
+        emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: reflexHit.steps.length });
+
+        for (const step of reflexHit.steps) {
+          const check = this.safety.inspectAction(step, [], allowHighRisk);
+          if (!check.safe) {
+            emit("blocked", { reason: check.reason });
+            return { ok: false, tier: -1, status: `blocked:${check.reason}`, llm_tokens: 0, total_ms: Date.now() - runStart };
+          }
+        }
+
+        await daemon.resetOverride();
+        await daemon.arm();
+        let actRes;
+        try {
+          await daemon.overlay(
+            [{ kind: "banner", x: 0, y: 0, text: `REFLEX [0 TOKENS] ${reflexHit.macroId}`, color: "lime" }],
+            { ttlMs: 2200 }
+          );
+          actRes = await daemon.actBatch(reflexHit.steps, { allowHighRisk, showOverlay: true });
+        } finally {
+          await daemon.disarm().catch(() => {});
+        }
+
+        return {
+          ok: Boolean(actRes.ok),
+          tier: -1,
+          source: reflexHit.source,
+          macro_id: reflexHit.macroId,
+          status: actRes.ok ? "done" : (actRes.aborted ? `aborted:${actRes.reason}` : `error:${actRes.error}`),
+          llm_tokens: 0,
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          total_actions: actRes.completed_steps || 0,
+          spawned_pid: actRes.spawned_pid || null,
+          total_ms: Date.now() - runStart
+        };
+      }
+    }
+
+    // Discover local LLM (LM Studio / Ollama / llama.cpp)
+    const llm = await discoverLlm({ apiBase, model, mode });
+    emit("llm_ready", { provider: llm.provider, model: llm.model, visionCapable: llm.visionCapable });
+
+    const verifier = new VerifierAgent();
+    if (!dryRun) {
+      await daemon.resetOverride();
+      await daemon.arm();
+    }
+
+    const history = [];
+    const stepMetrics = [];
+    const recordedActions = [];
+    let prevPerceive = null;
+    let prevStepActions = 0;
+    let forceVisionNext = mode === "vision";
+    let totalActions = 0;
+    let totalPromptTokens = 0;
+    let totalCompletionTokens = 0;
+    let finalStatus = "max_steps_reached";
+
+    try {
+      for (let step = 1; step <= maxSteps; step++) {
+        const tP = Date.now();
+        const perceive = await daemon.perceive({
+          diff: step > 1,
+          ocrFallback: true,
+          maxElements: mode === "vision" ? 65 : 45,
+          budgetMs: 140
+        });
+        const perceiveMs = Date.now() - tP;
+
+        const ver = verifier.evaluateStep({
+          prevPerceive,
+          currPerceive: perceive,
+          actionsCount: prevStepActions,
+          mode,
+          visionCapable: llm.visionCapable
+        });
+        prevPerceive = perceive;
+
+        let capture = null;
+        if ((forceVisionNext || ver.shouldEscalateVision) && llm.visionCapable && mode !== "fast") {
+          capture = await daemon.capture({ maxWidth: 768, quality: 65, som: true });
+        }
+        forceVisionNext = false;
+
+        let abortedReason = "";
+        let blockedReason = "";
+        let actionError = "";
+        let stepActionsExecuted = 0;
+        let actTimeAccum = 0;
+        const overlayItems = [];
+
+        const plan = await this.operator.planAndStream({
+          llm,
+          task,
+          step,
+          maxSteps,
+          perceive,
+          capture,
+          history,
+          dryRun,
+          onCommand: async (cmd) => {
+            if (cmd.type === "overlay") {
+              const el = cmd.id != null ? (perceive.elements || []).find((e) => e.id === cmd.id) : null;
+              overlayItems.push({
+                kind: "box",
+                x: cmd.x ?? el?.x ?? 40,
+                y: cmd.y ?? el?.y ?? 40,
+                w: el?.w ?? 90,
+                h: el?.h ?? 34,
+                text: cmd.text || "",
+                color: cmd.color || "cyan"
+              });
+            }
+            if (cmd.type === "act") {
+              const check = this.safety.inspectAction(cmd.action, perceive.elements || [], allowHighRisk);
+              if (!check.safe) {
+                blockedReason = check.reason;
+                return;
+              }
+              if (!dryRun && !abortedReason && !blockedReason && !actionError) {
+                const tA = Date.now();
+                const res = await daemon.actOne(cmd.action, { allowHighRisk, showOverlay: true });
+                actTimeAccum += Date.now() - tA;
+                if (res.aborted) abortedReason = res.reason || "override";
+                else if (res.blocked) blockedReason = res.reason || "blocked";
+                else if (!res.ok) {
+                  actionError = res.error || "action_failed";
+                  emit("action_error", { step, error: actionError });
+                } else {
+                  stepActionsExecuted++;
+                  totalActions++;
+                  recordedActions.push(cmd.action);
+                }
+              }
+            }
+          }
+        });
+
+        if (!abortedReason && !blockedReason) {
+          overlayItems.unshift({
+            kind: "banner",
+            x: 0,
+            y: 0,
+            text: `SKYDIVE [${step}] ${plan.status}`.slice(0, 72),
+            color: dryRun ? "cyan" : "lime"
+          });
+          await daemon.overlay(overlayItems, { ttlMs: 3000 }).catch(() => {});
+        }
+
+        totalPromptTokens += plan.promptTokens;
+        totalCompletionTokens += plan.completionTokens;
+        prevStepActions = stepActionsExecuted;
+
+        const metric = {
+          step,
+          perception_tier: capture ? 2 : (perceive.perception_tier || 0),
+          perceive_ms: perceiveMs,
+          vision_bytes: capture ? capture.bytes : 0,
+          ttft_ms: plan.ttftMs,
+          llm_ms: plan.llmMs,
+          act_ms: dryRun ? 0 : actTimeAccum,
+          prompt_tokens: plan.promptTokens,
+          completion_tokens: plan.completionTokens,
+          actions: plan.actions.length,
+          status: plan.status,
+          dry_run: dryRun
+        };
+        stepMetrics.push(metric);
+        emit("step_done", metric);
+
+        history.push(actionError ? `#${step}:err:${actionError}` : `#${step}:${plan.status}`);
+
+        if (abortedReason) { finalStatus = `aborted:${abortedReason}`; break; }
+        if (blockedReason) { finalStatus = `blocked:${blockedReason}`; break; }
+        if (plan.done) { finalStatus = "done"; break; }
+        if (plan.needVision && llm.visionCapable) forceVisionNext = true;
+        if (dryRun) { finalStatus = "dry_run_complete"; break; }
+      }
+    } finally {
+      if (!dryRun) await daemon.disarm().catch(() => {});
+    }
+
+    const ok = finalStatus === "done" || finalStatus === "dry_run_complete";
+    const distilled = this.distiller.distill({ task, steps: recordedActions, ok, dryRun });
+
+    return {
+      ok,
+      tier: stepMetrics[0]?.perception_tier ?? 0,
+      status: finalStatus,
+      provider: llm.provider,
+      model: llm.model,
+      screen: `${health.screen_w}x${health.screen_h}`,
+      prompt_tokens: totalPromptTokens,
+      completion_tokens: totalCompletionTokens,
+      llm_tokens: totalPromptTokens + totalCompletionTokens,
+      total_actions: totalActions,
+      distilled,
+      total_ms: Date.now() - runStart,
+      steps: stepMetrics
+    };
+  }
+}
