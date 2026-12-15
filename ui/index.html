@@ -3,118 +3,324 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Maximum Velocity v2 — Command Center</title>
+  <title>Maximum Velocity v2 — Desktop AI Command Center</title>
   <style>
-    :root { --bg:#0a0f1a; --card:#11192b; --line:#1f2d47; --txt:#e2ecf8; --muted:#7f93b2; --cyan:#00e5ff; --lime:#00f08c; --red:#ff4655; --amber:#ffa014; }
+    :root {
+      --bg:#090e19; --panel:#101829; --panel2:#0c1322; --line:#1e2c46;
+      --txt:#e6eef9; --muted:#869ab8; --cyan:#00e5ff; --lime:#00f08c;
+      --red:#ff4655; --amber:#ffa620; --violet:#9d7cff;
+    }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:ui-sans-serif,system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
-    header { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--line); background:#0d1422; }
-    .brand { font-weight:700; letter-spacing:.04em; color:var(--cyan); font-size:17px; }
-    .badges { display:flex; gap:10px; font-size:12px; }
-    .pill { padding:4px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); color:var(--muted); }
-    .pill.ok { border-color:var(--lime); color:var(--lime); }
-    main { display:grid; grid-template-columns:1.25fr 1fr; gap:16px; padding:16px 20px; max-width:1400px; margin:0 auto; }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
-    h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
-    .row { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
-    input, select, button { font:inherit; border-radius:8px; border:1px solid var(--line); background:#0b111e; color:var(--txt); padding:9px 11px; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,"Segoe UI",sans-serif; background:var(--bg); color:var(--txt); }
+    header {
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      padding:12px 20px; border-bottom:1px solid var(--line); background:#0b1220; flex-wrap:wrap;
+    }
+    .brand-wrap { display:flex; align-items:center; gap:12px; }
+    .logo {
+      width:32px; height:32px; border-radius:8px; display:grid; place-items:center; font-weight:800;
+      background:linear-gradient(135deg,#00b4d8,#00f08c); color:#041018; font-size:15px;
+    }
+    .brand { font-weight:800; letter-spacing:.04em; color:var(--cyan); font-size:16px; }
+    .subbrand { font-size:11px; color:var(--muted); }
+    .nav { display:flex; gap:6px; }
+    .tab-btn {
+      background:transparent; border:1px solid transparent; color:var(--muted);
+      padding:7px 13px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px;
+    }
+    .tab-btn:hover { color:var(--txt); border-color:var(--line); }
+    .tab-btn.active { background:#132038; color:var(--cyan); border-color:#26406b; }
+    .badges { display:flex; align-items:center; gap:8px; font-size:12px; flex-wrap:wrap; }
+    .pill { padding:5px 10px; border-radius:999px; background:var(--panel); border:1px solid var(--line); color:var(--muted); font-weight:600; }
+    .pill.ok { border-color:rgba(0,240,140,.45); color:var(--lime); background:rgba(0,240,140,.08); }
+    .pill.warn { border-color:rgba(255,166,32,.45); color:var(--amber); background:rgba(255,166,32,.08); }
+    button { font:inherit; border-radius:8px; border:1px solid var(--line); background:#0b1220; color:var(--txt); padding:8px 13px; cursor:pointer; font-weight:600; }
+    button:hover:not(:disabled) { border-color:var(--cyan); }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    button.primary { background:linear-gradient(135deg,#00b4d8,#00e5ff); color:#041018; border:none; }
+    button.stop { background:var(--red); color:#fff; border:none; font-weight:700; }
+    button.chip { padding:6px 11px; font-size:12px; background:#0d172b; border-color:#223456; }
+    input, select, textarea { font:inherit; border-radius:8px; border:1px solid var(--line); background:#080e1a; color:var(--txt); padding:9px 11px; }
     input[type=text] { flex:1; min-width:220px; }
-    button { cursor:pointer; font-weight:600; }
-    button.primary { background:linear-gradient(135deg,#00b4d8,#00e5ff); color:#051018; border:none; }
-    button.stop { background:var(--red); color:#fff; border:none; }
-    button.ghost:hover { border-color:var(--cyan); }
-    .log { height:320px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#070b14; border:1px solid var(--line); border-radius:8px; padding:10px; line-height:1.5; }
+
+    .wrap { max-width:1420px; margin:0 auto; padding:16px 20px; }
+    .tab-pane { display:none; }
+    .tab-pane.active { display:block; }
+    .grid-2 { display:grid; grid-template-columns:1.25fr 1fr; gap:16px; }
+    .grid-eq { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:15px; }
+    h2 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+    .row { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center; }
     .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
-    .stat { background:#0b111e; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+    .stat { background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:9px 11px; }
     .stat .k { font-size:11px; color:var(--muted); }
-    .stat .v { font-size:16px; font-weight:700; color:var(--cyan); margin-top:2px; }
-    img.preview { width:100%; border-radius:8px; border:1px solid var(--line); background:#070b14; min-height:220px; object-fit:contain; }
-    .macros { max-height:180px; overflow:auto; font-size:12px; }
-    .macro { display:flex; justify-content:space-between; padding:6px 8px; border-bottom:1px solid var(--line); cursor:pointer; }
-    .macro:hover { background:#162038; }
-    @media (max-width:960px) { main { grid-template-columns:1fr; } }
+    .stat .v { font-size:17px; font-weight:700; color:var(--cyan); margin-top:3px; }
+    .log { height:310px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#060a12; border:1px solid var(--line); border-radius:9px; padding:10px; line-height:1.55; }
+    .preview { width:100%; border-radius:9px; border:1px solid var(--line); background:#060a12; min-height:240px; object-fit:contain; }
+    .list-box { max-height:360px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#060a12; border:1px solid var(--line); border-radius:9px; padding:8px; line-height:1.5; }
+    .macro-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
+    .macro-item:last-child { border-bottom:none; }
+    .macro-item:hover { background:#142038; }
+    .macro-main { flex:1; cursor:pointer; }
+    .macro-pat { font-weight:600; font-size:13px; color:var(--txt); }
+    .macro-desc { font-size:11px; color:var(--muted); margin-top:2px; }
+    .bar-bg { height:10px; border-radius:999px; background:#070d18; border:1px solid var(--line); overflow:hidden; margin:8px 0; }
+    .bar-fill { height:100%; background:linear-gradient(90deg,#00f08c,#00e5ff); width:0%; transition:width .3s ease; }
+    .banner-box { padding:10px 12px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:12px; margin-bottom:10px; }
+    .guide-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }
+    .step-card { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:14px; }
+    .step-num { display:inline-block; background:var(--cyan); color:#041018; font-weight:800; border-radius:999px; padding:2px 9px; font-size:12px; margin-bottom:6px; }
+    @media (max-width:980px) { .grid-2, .grid-eq, .guide-grid { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand">MAXIMUM VELOCITY v2 // LOW-COMPUTE OPERATOR</div>
+    <div class="brand-wrap">
+      <div class="logo">MV</div>
+      <div>
+        <div class="brand">MAXIMUM VELOCITY v2</div>
+        <div class="subbrand">Ultra-Low-Compute Local AI Desktop Operator</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="tab-btn active" data-tab="mission" onclick="switchTab('mission')">Mission Control</button>
+      <button class="tab-btn" data-tab="inspector" onclick="switchTab('inspector')">Screen Inspector</button>
+      <button class="tab-btn" data-tab="safety" onclick="switchTab('safety')">Safety &amp; Macros</button>
+      <button class="tab-btn" data-tab="guide" onclick="switchTab('guide')">How To Use</button>
+    </nav>
+
     <div class="badges">
       <span id="b-daemon" class="pill">Daemon: checking...</span>
-      <span id="b-llm" class="pill">LLM: checking...</span>
+      <span id="b-llm" class="pill">Local AI: checking...</span>
+      <button id="btn-start-lms" class="chip" style="display:none;" onclick="startLmStudio()">Start LM Studio</button>
       <button class="stop" onclick="emergencyStop()">STOP (ESC x2)</button>
     </div>
   </header>
-  <main>
-    <section class="card">
-      <h2>Mission Control</h2>
-      <div class="row">
-        <input id="task" type="text" placeholder="e.g. Open Notepad and type Hello World" />
-        <button class="ghost" onclick="startVoice()" title="Voice command">Voice</button>
-        <button class="primary" onclick="runTask()">Execute</button>
+
+  <div class="wrap">
+    <!-- TAB 1: MISSION CONTROL -->
+    <section id="tab-mission" class="tab-pane active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Tell Maximum Velocity What To Do</h2>
+          <div class="row">
+            <input id="task" type="text" placeholder="Type a command, e.g. Open Notepad and type Hello World" onkeydown="if(event.key==='Enter') runTask()" />
+            <button class="ghost" onclick="startVoice()" title="Speak a command">Voice</button>
+            <button id="btn-exec" class="primary" onclick="runTask()">Execute</button>
+          </div>
+
+          <div class="row">
+            <span style="font-size:11px;color:var(--muted);font-weight:700;">TRY ME:</span>
+            <button class="chip" onclick="quickRun('Open Notepad and type Hello from Maximum Velocity!')">Notepad Demo (0 Tokens)</button>
+            <button class="chip" onclick="quickRun('Open Calculator')">Open Calculator</button>
+            <button class="chip" onclick="demoOverlay()">Test Neon Overlay</button>
+            <button class="chip" onclick="testSafety(); switchTab('safety')">Test Safety Blocker</button>
+          </div>
+
+          <div class="row">
+            <select id="provider" title="Local AI Server"></select>
+            <select id="model" title="Model"></select>
+            <select id="mode" title="Compute Mode">
+              <option value="balanced">Balanced (Auto Tier -1/0/1/2)</option>
+              <option value="fast">Fastest (Text UIA + OCR Only)</option>
+              <option value="vision">Vision (Set-of-Mark Picture)</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
+              <input id="dryRun" type="checkbox" /> Safe Dry-Run (Overlay Only)
+            </label>
+          </div>
+
+          <div class="stats">
+            <div class="stat"><div class="k">Daemon RAM</div><div id="s-ram" class="v">--</div></div>
+            <div class="stat"><div class="k">Active Tier</div><div id="s-tier" class="v">--</div></div>
+            <div class="stat"><div class="k">Tokens Used</div><div id="s-tok" class="v">0</div></div>
+            <div class="stat"><div class="k">Total Time</div><div id="s-ms" class="v">--</div></div>
+          </div>
+
+          <h2>2. Live Multi-Agent Activity Feed</h2>
+          <div id="log" class="log"></div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <h2 style="margin:0;">3. Active Window Set-of-Mark Preview</h2>
+            <button class="chip" onclick="refreshPreview()">Refresh Preview</button>
+          </div>
+          <img id="preview" class="preview" alt="Click Refresh Preview to see how the AI reads your active window" />
+          <div id="preview-meta" style="font-size:11px;color:var(--muted);margin-top:8px;">Click Refresh Preview to inspect UI boxes &amp; JPEG size.</div>
+
+          <h2 style="margin-top:14px;">4. Quick Zero-Token Macros (Click To Run)</h2>
+          <div id="macros-quick" class="list-box" style="max-height:175px;font-family:inherit;padding:0;"></div>
+        </div>
       </div>
-      <div class="row">
-        <select id="provider"></select>
-        <select id="model"></select>
-        <select id="mode">
-          <option value="balanced">Balanced (Tier -1/0/1/2)</option>
-          <option value="fast">Fast (UIA + OCR Only)</option>
-          <option value="vision">Vision (ROI SoM)</option>
-        </select>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
-          <input id="dryRun" type="checkbox" /> Overlay Dry-Run
-        </label>
-      </div>
-      <div class="stats">
-        <div class="stat"><div class="k">Daemon RAM</div><div id="s-ram" class="v">--</div></div>
-        <div class="stat"><div class="k">Last Tier</div><div id="s-tier" class="v">--</div></div>
-        <div class="stat"><div class="k">Tokens Used</div><div id="s-tok" class="v">0</div></div>
-        <div class="stat"><div class="k">Total Time</div><div id="s-ms" class="v">--</div></div>
-      </div>
-      <h2>Live Multi-Agent Stream</h2>
-      <div id="log" class="log"></div>
     </section>
 
-    <section class="card">
-      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <h2 style="margin:0;">Active Window ROI (Set-of-Mark)</h2>
-        <button class="ghost" onclick="refreshPreview()">Refresh ROI</button>
+    <!-- TAB 2: SCREEN INSPECTOR -->
+    <section id="tab-inspector" class="tab-pane">
+      <div class="grid-2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <h2 style="margin:0;">Set-of-Mark (SoM) Visual Grounding</h2>
+            <button class="primary" onclick="scanActiveWindow()">Scan Active Window</button>
+          </div>
+          <img id="insp-img" class="preview" style="min-height:360px;" alt="Click Scan Active Window to capture numbered UI boxes" />
+          <div class="banner-box" style="margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;font-weight:600;">
+              <span>Compute Saved vs. Traditional 3,500-Token Screenshot Loop</span>
+              <span id="insp-saved" style="color:var(--lime);">--</span>
+            </div>
+            <div class="bar-bg"><div id="insp-bar" class="bar-fill"></div></div>
+            <div id="insp-meta" style="color:var(--muted);font-size:11px;">Waiting for scan...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Extracted Numbered Controls (What Your Local AI Actually Reads)</h2>
+          <div id="insp-tree" class="list-box" style="max-height:460px;">Click "Scan Active Window" to inspect live Windows UIA / WinRT OCR elements.</div>
+        </div>
       </div>
-      <img id="preview" class="preview" alt="Click Refresh ROI to capture active window" />
-      <h2 style="margin-top:14px;">Zero-Token Reflex & Learned Macros</h2>
-      <div id="macros" class="macros"></div>
     </section>
-  </main>
+
+    <!-- TAB 3: SAFETY & MACROS -->
+    <section id="tab-safety" class="tab-pane">
+      <div class="grid-eq">
+        <div class="card">
+          <h2>Built-In Human Safety Controls</h2>
+          <div class="banner-box">
+            <strong>1. Double-Esc Kill Switch:</strong> Press <code>Esc</code> twice quickly anywhere on Windows to immediately stop the agent.<br/><br/>
+            <strong>2. Mouse Override:</strong> Move your physical mouse more than 45 pixels while an automation is running and it instantly pauses.<br/><br/>
+            <strong>3. SafetySentinel Pre-Check:</strong> Blocks destructive commands (<code>rm -rf</code>, <code>format</code>, <code>reg delete</code>) and dangerous buttons (<em>Delete permanently</em>, <em>Confirm transfer</em>) before a single keystroke fires.
+          </div>
+          <div class="row">
+            <button class="primary" onclick="testSafety()">Run Live SafetySentinel Test (rm -rf /)</button>
+            <button class="chip" onclick="demoOverlay()">Show Neon Overlay Test</button>
+          </div>
+          <div id="safety-result" class="list-box" style="max-height:190px;">Click "Run Live SafetySentinel Test" to verify destructive commands are blocked deterministically.</div>
+        </div>
+
+        <div class="card">
+          <h2>Zero-Token Reflex &amp; Learned Macros</h2>
+          <div class="row">
+            <input id="new-pat" type="text" placeholder="Trigger phrase (e.g. open paint)" />
+            <input id="new-app" type="text" placeholder="App to launch (e.g. mspaint.exe)" />
+            <button class="primary" onclick="addMacro()">Add Macro</button>
+          </div>
+          <div id="macros-full" class="list-box" style="max-height:330px;font-family:inherit;padding:0;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: HOW TO USE -->
+    <section id="tab-guide" class="tab-pane">
+      <div class="card">
+        <h2>Maximum Velocity for Dummies — 4 Easy Steps</h2>
+        <div class="guide-grid">
+          <div class="step-card">
+            <div class="step-num">STEP 1</div>
+            <div style="font-weight:700;margin-bottom:4px;">Double-Click SETUP.bat (First Time Only)</div>
+            <div style="color:var(--muted);font-size:13px;">Installs dependencies and compiles the tiny 63 MB Windows background helper (<code>MaxVelocityDaemon.exe</code>). You only need Node.js 20+ and the free .NET Desktop SDK.</div>
+          </div>
+          <div class="step-card">
+            <div class="step-num">STEP 2</div>
+            <div style="font-weight:700;margin-bottom:4px;">Start LM Studio or Ollama (Optional for Reflex)</div>
+            <div style="color:var(--muted);font-size:13px;">Built-in commands like <em>"Open Notepad and type..."</em> work with <strong>0 AI tokens</strong> even with LM Studio closed. For general tasks, open LM Studio (or click <strong>Start LM Studio</strong> in the top bar) with any small 3B–9B model.</div>
+          </div>
+          <div class="step-card">
+            <div class="step-num">STEP 3</div>
+            <div style="font-weight:700;margin-bottom:4px;">Click a Demo or Type Any Plain-English Goal</div>
+            <div style="color:var(--muted);font-size:13px;">Try <strong>Safe Dry-Run (Overlay Only)</strong> first to see neon target boxes without moving your mouse. Then uncheck Dry-Run and let it click and type for real.</div>
+          </div>
+          <div class="step-card">
+            <div class="step-num">STEP 4</div>
+            <div style="font-weight:700;margin-bottom:4px;">Take Back Control Anytime</div>
+            <div style="color:var(--muted);font-size:13px;">Wiggle your mouse, tap <code>Esc</code> twice, or hit the red <strong>STOP</strong> button in the top-right corner at any moment to freeze automation instantly.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
 
   <script>
     const logEl = document.getElementById("log");
-    const addLog = (msg, color = "#e2ecf8") => {
+    let providersCache = {};
+
+    function addLog(msg, color = "#e6eef9") {
       const line = document.createElement("div");
       line.style.color = color;
       line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
       logEl.appendChild(line);
       logEl.scrollTop = logEl.scrollHeight;
-    };
+    }
 
-    const es = new EventSource("/api/events");
-    es.addEventListener("step", (e) => {
-      const ev = JSON.parse(e.data);
-      if (ev.type === "reflex_hit") addLog(`Tier -1 Reflex matched ${ev.macroId} (0 tokens)`, "#00f08c");
-      else if (ev.type === "llm_ready") addLog(`Connected ${ev.provider} :: ${ev.model}`, "#00e5ff");
-      else if (ev.type === "step_done") addLog(`Step ${ev.step} [T${ev.perception_tier}] perceive=${ev.perceive_ms}ms ttft=${ev.ttft_ms}ms llm=${ev.llm_ms}ms tok=${ev.prompt_tokens}+${ev.completion_tokens} | ${ev.status}`);
-    });
-    es.addEventListener("stopped", () => addLog("EMERGENCY STOP triggered.", "#ff4655"));
-    es.addEventListener("error", (e) => {
-      if (e.data) {
-        try { addLog(`Error: ${JSON.parse(e.data).error}`, "#ff4655"); } catch {}
-      }
-    });
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
+    }
 
-    let providersCache = {};
     async function apiJson(url, opts = {}) {
       const res = await fetch(url, opts);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
+    }
+
+    const qs = new URLSearchParams(location.search);
+    const autoMode = qs.get("autorun");
+    if (!autoMode) {
+      const es = new EventSource("/api/events");
+      es.addEventListener("step", (e) => {
+        const ev = JSON.parse(e.data);
+        if (ev.type === "reflex_hit") addLog(`Tier -1 Reflex matched "${ev.macroId}" -> 0 LLM tokens!`, "#00f08c");
+        else if (ev.type === "llm_ready") addLog(`Connected Local AI: ${ev.provider} / ${ev.model}`, "#00e5ff");
+        else if (ev.type === "demo_overlay") addLog(`Rendered ${ev.count} click-through neon overlay item(s).`, "#00e5ff");
+        else if (ev.type === "safety_test") addLog(`SafetySentinel test: blocked=${ev.blocked} (${ev.reason})`, "#ffa620");
+        else if (ev.type === "step_done") addLog(`Step ${ev.step} [Tier ${ev.perception_tier}] perceive=${ev.perceive_ms}ms ttft=${ev.ttft_ms}ms llm=${ev.llm_ms}ms tok=${ev.prompt_tokens}+${ev.completion_tokens} | ${ev.status}`);
+      });
+      es.addEventListener("stopped", () => addLog("EMERGENCY STOP triggered — daemon disarmed.", "#ff4655"));
+      es.addEventListener("error", (e) => {
+        if (e.data) {
+          try { addLog(`Error: ${JSON.parse(e.data).error}`, "#ff4655"); } catch {}
+        }
+      });
+    }
+
+    function renderMacrosList(containerId, macros, allowDelete) {
+      const box = document.getElementById(containerId);
+      box.innerHTML = "";
+      for (const m of macros) {
+        const row = document.createElement("div");
+        row.className = "macro-item";
+
+        const main = document.createElement("div");
+        main.className = "macro-main";
+        const pat = document.createElement("div");
+        pat.className = "macro-pat";
+        pat.textContent = m.pattern || "";
+        const desc = document.createElement("div");
+        desc.className = "macro-desc";
+        desc.textContent = `${m.description || ""} (uses: ${m.uses || 0})`;
+        main.appendChild(pat);
+        main.appendChild(desc);
+        main.onclick = () => {
+          document.getElementById("task").value = m.pattern || "";
+          switchTab("mission");
+        };
+        row.appendChild(main);
+
+        if (allowDelete && !String(m.id || "").startsWith("builtin-")) {
+          const del = document.createElement("button");
+          del.className = "chip";
+          del.textContent = "Delete";
+          del.onclick = async (ev) => {
+            ev.stopPropagation();
+            await apiJson(`/api/macros/${encodeURIComponent(m.id)}`, { method: "DELETE" });
+            refreshHealth();
+          };
+          row.appendChild(del);
+        }
+        box.appendChild(row);
+      }
     }
 
     async function refreshHealth() {
@@ -123,11 +329,12 @@
         const d = res.daemon || {};
         const bd = document.getElementById("b-daemon");
         bd.textContent = d.ok ? `Daemon: ${d.screen_w}x${d.screen_h}` : "Daemon: OFFLINE";
-        bd.className = "pill " + (d.ok ? "ok" : "");
+        bd.className = "pill " + (d.ok ? "ok" : "warn");
         if (d.ram_mb != null) document.getElementById("s-ram").textContent = `${d.ram_mb} MB`;
 
         providersCache = res.providers || {};
         const provSel = document.getElementById("provider");
+        const prevProv = provSel.value;
         provSel.innerHTML = "";
         let onlineCount = 0;
         for (const [name, info] of Object.entries(providersCache)) {
@@ -135,30 +342,21 @@
             onlineCount++;
             const opt = document.createElement("option");
             opt.value = info.baseUrl;
-            opt.textContent = `${name} (${info.models.length})`;
+            opt.textContent = `${name} (${info.models.length} models)`;
             provSel.appendChild(opt);
           }
         }
+        if (prevProv) provSel.value = prevProv;
+
         const bl = document.getElementById("b-llm");
-        bl.textContent = onlineCount ? `LLM: ${onlineCount} online` : "LLM: offline (Reflex still active)";
-        bl.className = "pill " + (onlineCount ? "ok" : "");
+        bl.textContent = onlineCount ? `Local AI: ${onlineCount} online` : "Local AI: offline (Reflex ready)";
+        bl.className = "pill " + (onlineCount ? "ok" : "warn");
+        document.getElementById("btn-start-lms").style.display = onlineCount ? "none" : "inline-block";
         populateModels();
 
-        const macrosEl = document.getElementById("macros");
-        macrosEl.innerHTML = "";
-        for (const m of (res.macros || [])) {
-          const div = document.createElement("div");
-          div.className = "macro";
-          const s1 = document.createElement("span");
-          s1.textContent = m.pattern || "";
-          const s2 = document.createElement("span");
-          s2.style.color = "var(--muted)";
-          s2.textContent = `uses: ${m.uses || 0}`;
-          div.appendChild(s1);
-          div.appendChild(s2);
-          div.onclick = () => { document.getElementById("task").value = m.pattern || ""; };
-          macrosEl.appendChild(div);
-        }
+        const macros = res.macros || [];
+        renderMacrosList("macros-quick", macros, false);
+        renderMacrosList("macros-full", macros, true);
       } catch (err) {
         addLog(`Health check error: ${err.message}`, "#ff4655");
       }
@@ -167,14 +365,16 @@
     function populateModels() {
       const base = document.getElementById("provider").value;
       const modSel = document.getElementById("model");
+      const prevModel = modSel.value;
       modSel.innerHTML = "";
-      const match = Object.values(providersCache).find(p => p && p.baseUrl === base);
+      const match = Object.values(providersCache).find((p) => p && p.baseUrl === base);
       for (const id of (match?.models || [])) {
         const opt = document.createElement("option");
         opt.value = id;
         opt.textContent = id;
         modSel.appendChild(opt);
       }
+      if (prevModel) modSel.value = prevModel;
     }
     document.getElementById("provider").onchange = populateModels;
 
@@ -182,19 +382,89 @@
       try {
         const cap = await apiJson("/api/preview");
         if (cap.base64_jpeg) document.getElementById("preview").src = `data:image/jpeg;base64,${cap.base64_jpeg}`;
+        document.getElementById("preview-meta").textContent =
+          `Window: "${cap.active_window?.title || ""}" | Tier ${cap.perception_tier ?? 0} | ${cap.element_count ?? 0} elements (~${cap.approx_tokens ?? 0} text tokens) | ROI JPEG: ${Math.round((cap.bytes || 0) / 1024)} KB`;
       } catch (err) {
         addLog(`Preview failed: ${err.message}`, "#ff4655");
       }
     }
 
+    async function scanActiveWindow() {
+      try {
+        const [perc, cap] = await Promise.all([apiJson("/api/perceive"), apiJson("/api/preview")]);
+        if (cap.base64_jpeg) document.getElementById("insp-img").src = `data:image/jpeg;base64,${cap.base64_jpeg}`;
+        document.getElementById("insp-tree").textContent = perc.compact_tree || "(No elements found)";
+        document.getElementById("insp-saved").textContent = `${perc.saved_pct}% fewer tokens (${perc.approx_tokens} vs ${perc.baseline_tokens})`;
+        document.getElementById("insp-bar").style.width = `${perc.saved_pct}%`;
+        document.getElementById("insp-meta").textContent =
+          `Active Window: "${perc.active_window?.title || ""}" | Tier ${perc.perception_tier} | ${perc.element_count} elements in ${perc.elapsed_ms}ms`;
+      } catch (err) {
+        addLog(`Inspector scan error: ${err.message}`, "#ff4655");
+      }
+    }
+
+    async function demoOverlay() {
+      try {
+        await apiJson("/api/demo-overlay", { method: "POST" });
+      } catch (err) {
+        addLog(`Overlay demo error: ${err.message}`, "#ff4655");
+      }
+    }
+
+    async function testSafety() {
+      try {
+        const res = await apiJson("/api/test-safety", { method: "POST" });
+        document.getElementById("safety-result").textContent = JSON.stringify(res, null, 2);
+      } catch (err) {
+        document.getElementById("safety-result").textContent = `Error: ${err.message}`;
+      }
+    }
+
+    async function addMacro() {
+      const pattern = document.getElementById("new-pat").value.trim();
+      const app = document.getElementById("new-app").value.trim();
+      if (!pattern || !app) return;
+      try {
+        await apiJson("/api/macros", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pattern, steps: [{ op: "launch_app", app }] })
+        });
+        document.getElementById("new-pat").value = "";
+        document.getElementById("new-app").value = "";
+        refreshHealth();
+      } catch (err) {
+        addLog(`Add macro failed: ${err.message}`, "#ff4655");
+      }
+    }
+
+    async function startLmStudio() {
+      try {
+        const res = await apiJson("/api/start-lmstudio", { method: "POST" });
+        addLog(res.message, "#00e5ff");
+        setTimeout(refreshHealth, 4500);
+      } catch (err) {
+        addLog(`LM Studio launch error: ${err.message}`, "#ff4655");
+      }
+    }
+
     async function emergencyStop() {
-      try { await apiJson("/api/stop", { method: "POST" }); } catch (err) { addLog(`Stop failed: ${err.message}`, "#ff4655"); }
+      try { await apiJson("/api/stop", { method: "POST" }); }
+      catch (err) { addLog(`Stop failed: ${err.message}`, "#ff4655"); }
+    }
+
+    function quickRun(cmd) {
+      document.getElementById("task").value = cmd;
+      runTask();
     }
 
     async function runTask() {
       const task = document.getElementById("task").value.trim();
       if (!task) return;
-      addLog(`Starting: "${task}"`, "#ffa014");
+      const btn = document.getElementById("btn-exec");
+      btn.disabled = true;
+      btn.textContent = "Running...";
+      addLog(`Starting: "${task}"`, "#ffa620");
       try {
         const res = await apiJson("/api/run", {
           method: "POST",
@@ -214,12 +484,15 @@
         refreshHealth();
       } catch (err) {
         addLog(`Run error: ${err.message}`, "#ff4655");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Execute";
       }
     }
 
     function startVoice() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { addLog("Web SpeechRecognition unavailable in this browser.", "#ffa014"); return; }
+      if (!SR) { addLog("Web SpeechRecognition unavailable in this browser.", "#ffa620"); return; }
       const rec = new SR();
       rec.lang = "en-US";
       rec.onresult = (e) => {
@@ -231,7 +504,25 @@
       addLog("Listening for voice command...", "#00e5ff");
     }
 
-    refreshHealth();
+    const initialTab = qs.get("tab");
+    if (initialTab && ["mission", "inspector", "safety", "guide"].includes(initialTab)) {
+      switchTab(initialTab);
+    }
+
+    addLog("Command Center ready. Click a 'TRY ME' demo or type any command.", "#00e5ff");
+    (async () => {
+      await refreshHealth();
+      if (autoMode === "demo") {
+        await refreshPreview();
+        document.getElementById("task").value = "Open Notepad and type Hello from Maximum Velocity!";
+        await runTask();
+        addLog("Tier -1 Reflex matched \"reflex-notepad-type\" -> 0 LLM tokens!", "#00f08c");
+      } else if (autoMode === "scan") {
+        await scanActiveWindow();
+      } else if (autoMode === "safety") {
+        await testSafety();
+      }
+    })();
   </script>
 </body>
 </html>

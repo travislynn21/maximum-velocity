@@ -35,11 +35,23 @@ $env:MAXVEL_UI_PORT = "$UiPort"
 if (-not $NoBrowser) {
     Start-Job -ScriptBlock {
         param($Port)
+        $url = "http://127.0.0.1:$Port"
         for ($i = 0; $i -lt 25; $i++) {
             Start-Sleep -Milliseconds 200
             try {
-                $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/" -UseBasicParsing -TimeoutSec 1
-                if ($r.StatusCode -eq 200) { Start-Process "http://127.0.0.1:$Port"; break }
+                $r = Invoke-WebRequest -Uri "$url/" -UseBasicParsing -TimeoutSec 1
+                if ($r.StatusCode -eq 200) {
+                    $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+                    $chrome = "${env:ProgramFiles}\Google\Chrome\Application\chrome.exe"
+                    if (Test-Path $edge) {
+                        Start-Process -FilePath $edge -ArgumentList "--app=$url", "--window-size=1320,880"
+                    } elseif (Test-Path $chrome) {
+                        Start-Process -FilePath $chrome -ArgumentList "--app=$url", "--window-size=1320,880"
+                    } else {
+                        Start-Process $url
+                    }
+                    break
+                }
             } catch {}
         }
     } -ArgumentList $UiPort | Out-Null

@@ -53,6 +53,7 @@ export const daemon = {
   status: () => request("/status"),
   arm: () => request("/arm", { method: "POST" }),
   disarm: () => request("/disarm", { method: "POST" }),
+  stop: () => request("/stop", { method: "POST" }),
   resetOverride: () => request("/reset_override", { method: "POST" }),
   perceive: ({ diff = true, ocrFallback = true, maxElements = 90, budgetMs = 150 } = {}) =>
     request(`/perceive?diff=${diff}&ocr_fallback=${ocrFallback}&max_elements=${maxElements}&budget_ms=${budgetMs}`),

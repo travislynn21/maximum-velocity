@@ -2,13 +2,25 @@
 
 **Ultra-low-compute, multi-agent local AI desktop operator for Windows.**
 
-Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** delivers fast desktop perception, click-through visual overlays, mid-stream action execution, instant human override (`Esc × 2` or mouse move), and synchronous safety gating — engineered to run **100% locally on modest hardware** (even a 16 GB RAM CPU/iGPU laptop) with **LM Studio**, **Ollama**, or **llama.cpp**.
+Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** brings real-time screen perception, click-through visual overlays, mid-stream action execution, instant human override (`Esc × 2` or mouse move), and synchronous safety gating to **100% local AI** — engineered to run smoothly on modest hardware (even a 16 GB RAM CPU/iGPU laptop) with **LM Studio**, **Ollama**, or **llama.cpp**.
+
+> **New to local AI or terminal tools?** Read the **[Visual Beginner's Guide ("Maximum Velocity for Dummies")](docs/HOW_TO_USE.md)** with step-by-step pictures!
+
+![Maximum Velocity Command Center](docs/images/01-command-center-annotated.png)
 
 ---
 
-## Why It Uses 95%+ Less Compute Than Screenshot Loops
+## 2-Click Quick Start (No Coding Required)
 
-Traditional desktop agents capture full-screen PNGs (`2,000–4,000` vision tokens) on every step and send them to huge VLMs. **Maximum Velocity** flips the pipeline into a **4-tier cascade** coordinated by 5 lightweight agents:
+1. Install **Node.js 20+** and the **.NET Desktop SDK (8, 9, or 10)**.
+2. Double-click **`SETUP.bat`** *(first time only — installs dependencies and auto-builds `MaxVelocityDaemon.exe` for your `.NET` version)*.
+3. Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`** to open the desktop Command Center!
+
+---
+
+## How It Saves 95%+ Compute Power
+
+![4-Tier Compute Cascade](docs/images/05-how-it-works-diagram.png)
 
 | Tier | Agent / Engine | What It Does | Compute Cost |
 | :--- | :--- | :--- | :--- |
@@ -18,6 +30,16 @@ Traditional desktop agents capture full-screen PNGs (`2,000–4,000` vision toke
 | **Tier 2** | `VerifierAgent` + ROI SoM | Adaptive `768px` active-window JPEG with Set-of-Mark `[id]` boxes (only when needed) | **~22–49 KB JPEG** |
 
 On top of perception savings, **`OperatorAgent`** streams an ultra-compact **Micro-DSL** (`SAY`, `OVERLAY`, `ACT`, `VISION`, `DONE`) over SSE and dispatches each `ACT` line to Win32 `SendInput` **mid-stream**, cutting output tokens from ~142 tokens/step (JSON schema) down to **21–35 tokens/step**.
+
+---
+
+## See It In Action
+
+### Live Tier -1 Reflex + Neon Click-Through Overlay
+![Live Notepad Demo](docs/images/02-live-notepad-demo.png)
+
+### Screen Inspector (Set-of-Mark + Token Savings Meter)
+![Screen Inspector](docs/images/03-perception-inspector.png)
 
 ---
 
@@ -31,29 +53,7 @@ On top of perception savings, **`OperatorAgent`** streams an ultra-compact **Mic
 
 ---
 
-## Requirements
-
-- **Windows 10 / 11** (x64)
-- **Node.js 20+**
-- **.NET 10 SDK** (or update `<TargetFramework>` in `daemon/MaxVelocityDaemon.csproj` to `net8.0-windows` / `net9.0-windows`)
-- Any local OpenAI-compatible runtime: **LM Studio** (`:1234`), **Ollama** (`:11434`), or **llama.cpp** (`:8080`)
-
----
-
-## Quick Start
-
-```powershell
-# 1. Install dependencies and compile the native Windows daemon
-powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
-
-# 2. (Optional) Auto-start LM Studio with your smallest installed model at 4096 context
-powershell -ExecutionPolicy Bypass -File .\scripts\launch_lmstudio.ps1 -Profile reflex
-
-# 3. Launch the Web Command Center (http://127.0.0.1:18766)
-powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
-```
-
-### CLI Usage
+## CLI & MCP Usage
 
 ```powershell
 # Tier -1 zero-token reflex execution
@@ -66,9 +66,7 @@ node .\cli\maxvel.mjs --task "Inspect the active window" --mode fast --dry-run
 node .\cli\maxvel.mjs --voice
 ```
 
-### MCP Server Usage (LM Studio / Claude Desktop / Cursor)
-
-Add to your `mcp.json`:
+Add to your `mcp.json` (LM Studio / Claude Desktop / Cursor):
 
 ```json
 {
@@ -89,10 +87,15 @@ Exposes: `maxvel_perceive`, `maxvel_act_batch`, `maxvel_annotate`, `maxvel_run_t
 
 - **Double-Esc Kill Switch:** Press `Esc` twice within 500 ms to immediately disarm and halt all actions.
 - **Physical Mouse Override:** Moving your mouse >45 px while armed pauses execution immediately.
+- **Emergency STOP Button (`POST /stop`):** Immediately disarms, clears overlays, and aborts active loops.
 - **SafetySentinel (`config/safety_policy.json`):** Blocks destructive commands (`rm -rf`, `format`, `reg delete`, etc.) unless `--allow-high-risk` is explicitly passed.
 
 ---
 
-## License
+## Documentation & License
 
-MIT — see [LICENSE](LICENSE).
+- [Visual Beginner's Guide (`docs/HOW_TO_USE.md`)](docs/HOW_TO_USE.md)
+- [Real Hardware Benchmarks (`BENCHMARKS.md`)](BENCHMARKS.md)
+- [Security Policy (`SECURITY.md`)](SECURITY.md)
+- [Contributing (`CONTRIBUTING.md`)](CONTRIBUTING.md)
+- MIT License — see [LICENSE](LICENSE).

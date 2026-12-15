@@ -739,6 +739,16 @@ internal static class Program
                 return;
             }
 
+            if (req.HttpMethod == "POST" && path == "/stop")
+            {
+                _overrideTriggered = true;
+                _overrideReason = "ui_emergency_stop";
+                _armed = false;
+                ShowHudBanner("MAXIMUM VELOCITY STOPPED", "red", 2200);
+                await WriteJsonAsync(res, 200, new { ok = true, stopped = true, armed = false });
+                return;
+            }
+
             if (req.HttpMethod == "POST" && path == "/reset_override")
             {
                 _overrideTriggered = false;
