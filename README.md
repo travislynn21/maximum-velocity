@@ -1,19 +1,19 @@
-# SkyDive-Local
+# Maximum Velocity
 
 **Ultra-low-compute, multi-agent local AI desktop operator for Windows.**
 
-Inspired by OpenAI's real-time desktop interface (*Skydive*), **SkyDive-Local** delivers fast desktop perception, click-through visual overlays, mid-stream action execution, instant human override (`Esc × 2` or mouse move), and synchronous safety gating — engineered to run **100% locally on modest hardware** (even a 16 GB RAM CPU/iGPU laptop) with **LM Studio**, **Ollama**, or **llama.cpp**.
+Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** delivers fast desktop perception, click-through visual overlays, mid-stream action execution, instant human override (`Esc × 2` or mouse move), and synchronous safety gating — engineered to run **100% locally on modest hardware** (even a 16 GB RAM CPU/iGPU laptop) with **LM Studio**, **Ollama**, or **llama.cpp**.
 
 ---
 
 ## Why It Uses 95%+ Less Compute Than Screenshot Loops
 
-Traditional desktop agents capture full-screen PNGs (`2,000–4,000` vision tokens) on every step and send them to huge VLMs. **SkyDive-Local** flips the pipeline into a **4-tier cascade** coordinated by 5 lightweight agents:
+Traditional desktop agents capture full-screen PNGs (`2,000–4,000` vision tokens) on every step and send them to huge VLMs. **Maximum Velocity** flips the pipeline into a **4-tier cascade** coordinated by 5 lightweight agents:
 
 | Tier | Agent / Engine | What It Does | Compute Cost |
 | :--- | :--- | :--- | :--- |
 | **Tier -1** | `ReflexRouter` + `SkillDistiller` | Matches deterministic commands & previously learned workflows (`skills/learned_macros.json`) | **0 LLM tokens** |
-| **Tier 0** | `SkyDiveDaemon` (UIA + Diff) | Walks native Windows UI Automation tree + sends only `[UNCHANGED]` or compact deltas | **~1–400 text tokens, 0 vision** |
+| **Tier 0** | `MaxVelocityDaemon` (UIA + Diff) | Walks native Windows UI Automation tree + sends only `[UNCHANGED]` or compact deltas | **~1–400 text tokens, 0 vision** |
 | **Tier 1** | `WinRtOcrWorker` | Built-in `Windows.Media.Ocr` fallback for Electron, PDF, Canvas, or games | **0 GPU VRAM, 0 vision tokens** |
 | **Tier 2** | `VerifierAgent` + ROI SoM | Adaptive `768px` active-window JPEG with Set-of-Mark `[id]` boxes (only when needed) | **~22–49 KB JPEG** |
 
@@ -35,7 +35,7 @@ On top of perception savings, **`OperatorAgent`** streams an ultra-compact **Mic
 
 - **Windows 10 / 11** (x64)
 - **Node.js 20+**
-- **.NET 10 SDK** (or update `<TargetFramework>` in `daemon/SkyDiveDaemon.csproj` to `net8.0-windows` / `net9.0-windows`)
+- **.NET 10 SDK** (or update `<TargetFramework>` in `daemon/MaxVelocityDaemon.csproj` to `net8.0-windows` / `net9.0-windows`)
 - Any local OpenAI-compatible runtime: **LM Studio** (`:1234`), **Ollama** (`:11434`), or **llama.cpp** (`:8080`)
 
 ---
@@ -57,13 +57,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 ```powershell
 # Tier -1 zero-token reflex execution
-node .\cli\skydive.mjs --task "Open Notepad and type Hello SkyDive"
+node .\cli\maxvel.mjs --task "Open Notepad and type Hello Maximum Velocity"
 
 # Overlay-only dry run (highlights targets without moving mouse or typing)
-node .\cli\skydive.mjs --task "Inspect the active window" --mode fast --dry-run
+node .\cli\maxvel.mjs --task "Inspect the active window" --mode fast --dry-run
 
 # Voice command mode (uses Windows Speech Recognition)
-node .\cli\skydive.mjs --voice
+node .\cli\maxvel.mjs --voice
 ```
 
 ### MCP Server Usage (LM Studio / Claude Desktop / Cursor)
@@ -73,23 +73,23 @@ Add to your `mcp.json`:
 ```json
 {
   "mcpServers": {
-    "skydive_local": {
+    "maximum_velocity": {
       "command": "node",
-      "args": ["C:\\path\\to\\skydive-local\\mcp\\server.mjs"]
+      "args": ["C:\\path\\to\\maximum-velocity\\mcp\\server.mjs"]
     }
   }
 }
 ```
 
-Exposes: `skydive_perceive`, `skydive_act_batch`, `skydive_annotate`, `skydive_run_task`, and `skydive_list_macros`.
+Exposes: `maxvel_perceive`, `maxvel_act_batch`, `maxvel_annotate`, `maxvel_run_task`, and `maxvel_list_macros`.
 
 ---
 
 ## Safety Controls
 
 - **Double-Esc Kill Switch:** Press `Esc` twice within 500 ms to immediately disarm and halt all actions.
-- **Physical Mouse Override:** Moving your mouse >45 px while armed immediately pauses execution.
-- **Synchronous Policy Guard:** Blocks destructive commands (`rm -rf`, `format`, `reg delete`, etc.) unless `--allow-high-risk` is explicitly passed.
+- **Physical Mouse Override:** Moving your mouse >45 px while armed pauses execution immediately.
+- **SafetySentinel (`config/safety_policy.json`):** Blocks destructive commands (`rm -rf`, `format`, `reg delete`, etc.) unless `--allow-high-risk` is explicitly passed.
 
 ---
 

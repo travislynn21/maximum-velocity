@@ -5,14 +5,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { daemon } from "../core/daemon_client.mjs";
 import { probeProvider } from "../core/llm_client.mjs";
-import { SkyDiveOrchestrator } from "../core/orchestrator.mjs";
+import { MaxVelocityOrchestrator } from "../core/orchestrator.mjs";
 import { ReflexRouter } from "../agents/reflex_router.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.SKYDIVE_UI_PORT) || 18766;
+const PORT = Number(process.env.MAXVEL_UI_PORT) || 18766;
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 
-const orchestrator = new SkyDiveOrchestrator();
+const orchestrator = new MaxVelocityOrchestrator();
 const reflex = new ReflexRouter();
 const sseClients = new Set();
 let activeRunPromise = null;
@@ -131,7 +131,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (activeRunPromise) {
-      sendJson(res, 409, { ok: false, error: "Another SkyDive task is already running." });
+      sendJson(res, 409, { ok: false, error: "Another Maximum Velocity task is already running." });
       return;
     }
     try {
@@ -164,5 +164,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[SkyDive-Local UI] Command Center running at http://127.0.0.1:${PORT}`);
+  console.log(`[Maximum Velocity UI] Command Center running at http://127.0.0.1:${PORT}`);
 });

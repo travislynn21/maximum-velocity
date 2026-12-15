@@ -38,6 +38,6 @@ if (-not $chosen) {
 }
 
 & $LmsExe unload --all 2>&1 | Out-Host
-$ident = if ($Profile -eq "vision") { "skydive-vision" } else { "skydive-reflex" }
+$ident = if ($Profile -eq "vision") { "maxvel-vision" } else { "maxvel-reflex" }
 Write-Host "Loading $chosen (context=$ContextLength, identifier=$ident)..." -ForegroundColor Yellow
 & $LmsExe load $chosen -c $ContextLength --gpu max --identifier $ident -y 2>&1 | Out-Host

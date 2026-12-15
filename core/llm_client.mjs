@@ -52,7 +52,7 @@ export async function discoverLlm({ apiBase = "", model = "", mode = "balanced" 
   let picked = mode === "vision" ? (first.models.find(isVisionModel) || "") : "";
   if (!picked) {
     picked =
-      first.models.find((m) => /skydive-reflex|1\.5b|2b|3b|4b/i.test(m) && !/embed/i.test(m)) ||
+      first.models.find((m) => /maxvel-reflex|1\.5b|2b|3b|4b/i.test(m) && !/embed/i.test(m)) ||
       first.models.find((m) => !/embed/i.test(m)) ||
       first.models[0];
   }

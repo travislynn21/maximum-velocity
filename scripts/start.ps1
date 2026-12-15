@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$DaemonExe = Join-Path $RepoRoot "bin\SkyDiveDaemon.exe"
+$DaemonExe = Join-Path $RepoRoot "bin\MaxVelocityDaemon.exe"
 $UiScript = Join-Path $RepoRoot "ui\server_ui.mjs"
 
 if (-not (Test-Path $DaemonExe)) {
@@ -28,10 +28,10 @@ if (-not $daemonOk) {
             if ($h.ok) { $daemonOk = $true; break }
         } catch {}
     }
-    if (-not $daemonOk) { Write-Warning "SkyDiveDaemon did not respond on :18765 in time." }
+    if (-not $daemonOk) { Write-Warning "MaxVelocityDaemon did not respond on :18765 in time." }
 }
 
-$env:SKYDIVE_UI_PORT = "$UiPort"
+$env:MAXVEL_UI_PORT = "$UiPort"
 if (-not $NoBrowser) {
     Start-Job -ScriptBlock {
         param($Port)

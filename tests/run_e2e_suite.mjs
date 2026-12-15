@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { daemon } from "../core/daemon_client.mjs";
-import { SkyDiveOrchestrator } from "../core/orchestrator.mjs";
+import { MaxVelocityOrchestrator } from "../core/orchestrator.mjs";
 import { SkillDistiller } from "../agents/skill_distiller.mjs";
 import { ReflexRouter } from "../agents/reflex_router.mjs";
 
@@ -96,7 +96,7 @@ async function run() {
     if (okBtn) {
       await daemon.actBatch([{ op: "click", id: okBtn.id }, { op: "wait", ms: 250 }]);
     }
-    const marker = "SkyDive-Local v2 verified OK";
+    const marker = "Maximum Velocity v2 verified OK";
     await daemon.actBatch([
       { op: "hotkey", keys: ["ctrl", "n"] },
       { op: "wait", ms: 300 },
@@ -140,7 +140,7 @@ async function run() {
     console.log("[PASS 5/7] Safety Sentinel Blocks:", results.safety_sentinel);
 
     // 6. Tier -1 Reflex + SkillDistiller Test
-    const orch = new SkyDiveOrchestrator();
+    const orch = new MaxVelocityOrchestrator();
     const reflexMarker = "Reflex zero-token test OK";
     const reflexRun = await orch.runTask({ task: `Open Notepad and type ${reflexMarker}` });
     assert.equal(reflexRun.ok, true);
@@ -168,15 +168,15 @@ async function run() {
 
     // 7. Portable MCP + Web UI Smoke Test
     const mcpTools = await testMcpTools(path.join(REPO_ROOT, "mcp", "server.mjs"), [
-      "skydive_perceive",
-      "skydive_act_batch",
-      "skydive_annotate",
-      "skydive_run_task",
-      "skydive_list_macros"
+      "maxvel_perceive",
+      "maxvel_act_batch",
+      "maxvel_annotate",
+      "maxvel_run_task",
+      "maxvel_list_macros"
     ]);
 
     const uiProc = spawn("node", [path.join(REPO_ROOT, "ui", "server_ui.mjs")], {
-      env: { ...process.env, SKYDIVE_UI_PORT: "18769" },
+      env: { ...process.env, MAXVEL_UI_PORT: "18769" },
       stdio: "ignore"
     });
     try {

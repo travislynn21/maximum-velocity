@@ -1,4 +1,4 @@
-# SkyDive-Local Benchmarks
+# Maximum Velocity Benchmarks
 
 All numbers below were measured directly on live Windows 11 hardware (**12th Gen Intel Core i7-1255U, 10 cores / 12 threads, Intel Iris Xe Graphics, 15.68 GB RAM**, `1920×1080` display) running **LM Studio (`llama.cpp-win-x86_64-avx2`, CPU)** with **`huihui-qwen3.5-4b-abliterated` (`Q4_K_M`, 2.52 GiB, `-c 4096`)**.
 
@@ -8,12 +8,12 @@ All numbers below were measured directly on live Windows 11 hardware (**12th Gen
 
 | Test | Measured Result |
 | :--- | :--- |
-| **Daemon Memory Footprint** | **62.54 MB** working set (`SkyDiveDaemon.exe`) |
-| **Tier 0 UIA Perception (Notepad)** | **47 elements** extracted in **78–97 ms** (`read_back_ok: true`) |
+| **Daemon Memory Footprint** | **62.76 MB** working set (`MaxVelocityDaemon.exe`) |
+| **Tier 0 UIA Perception (Notepad)** | **47 elements** extracted in **82 ms** (`read_back_ok: true`) |
 | **Tier 0 Diff Perception (Static Screen)** | **31 ms**, `unchanged: true`, `[UNCHANGED]` (~1 token) |
-| **Tier 1 WinRT OCR (`Windows.Media.Ocr`)** | **749–781 ms** cold (worker init) / **217 ms** warm, **88–91 lines**, **0 GPU VRAM** |
-| **Tier 2 Adaptive ROI SoM Capture** | **50 ms**, `768×432` JPEG, **48,452 bytes** (`~47.3 KB`) |
-| **Tier -1 Reflex (`Open Notepad and type ...`)** | **2,201 ms** end-to-end, **0 LLM tokens** |
+| **Tier 1 WinRT OCR (`Windows.Media.Ocr`)** | **718 ms** cold (worker init) / **217 ms** warm, **100 lines**, **0 GPU VRAM** |
+| **Tier 2 Adaptive ROI SoM Capture** | **55 ms**, `768×432` JPEG, **45,516 bytes** (`~44.4 KB`) |
+| **Tier -1 Reflex (`Open Notepad and type ...`)** | **2,197 ms** end-to-end, **0 LLM tokens** |
 | **SafetySentinel Deterministic Blocks** | `3/3` blocked (`rm -rf /`, `format C:`, `reg delete HKLM\Software`) |
 | **MCP + Web UI Smoke Check** | `5` MCP tools exposed, HTTP `200` on `/` and `/api/health` |
 

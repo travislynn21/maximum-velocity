@@ -3,22 +3,22 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { daemon } from "../core/daemon_client.mjs";
-import { SkyDiveOrchestrator } from "../core/orchestrator.mjs";
+import { MaxVelocityOrchestrator } from "../core/orchestrator.mjs";
 import { ReflexRouter } from "../agents/reflex_router.mjs";
 
-const orchestrator = new SkyDiveOrchestrator();
+const orchestrator = new MaxVelocityOrchestrator();
 const reflex = new ReflexRouter();
 let runLock = Promise.resolve();
 
 const server = new Server(
-  { name: "skydive-local", version: "2.0.0" },
+  { name: "maximum-velocity", version: "2.0.0" },
   { capabilities: { tools: {} } }
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
     {
-      name: "skydive_perceive",
+      name: "maxvel_perceive",
       description: "Low-compute Windows desktop perception: numbered UIA tree (or diff), WinRT OCR fallback, open windows, and optional Set-of-Mark JPEG ROI.",
       inputSchema: {
         type: "object",
@@ -31,7 +31,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       }
     },
     {
-      name: "skydive_act_batch",
+      name: "maxvel_act_batch",
       description: "Execute native Win32 desktop actions (click, move, type, hotkey, scroll, focus_window, launch_app, wait) with live reticles, SafetySentinel, and Esc x2 / mouse override protection.",
       inputSchema: {
         type: "object",
@@ -44,7 +44,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       }
     },
     {
-      name: "skydive_annotate",
+      name: "maxvel_annotate",
       description: "Draw transparent click-through desktop overlays (box, circle, banner, label) or clear active overlays.",
       inputSchema: {
         type: "object",
@@ -56,8 +56,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       }
     },
     {
-      name: "skydive_run_task",
-      description: "Run the full multi-agent SkyDive-Local loop (Tier -1 Reflex -> Tier 0 UIA -> Tier 1 WinRT OCR -> Tier 2 Adaptive Vision) with streaming Micro-DSL.",
+      name: "maxvel_run_task",
+      description: "Run the full multi-agent Maximum Velocity loop (Tier -1 Reflex -> Tier 0 UIA -> Tier 1 WinRT OCR -> Tier 2 Adaptive Vision) with streaming Micro-DSL.",
       inputSchema: {
         type: "object",
         properties: {
@@ -74,7 +74,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       }
     },
     {
-      name: "skydive_list_macros",
+      name: "maxvel_list_macros",
       description: "List all zero-token Tier -1 reflex and learned macros.",
       inputSchema: { type: "object", properties: {} }
     }
@@ -84,7 +84,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
   try {
-    if (name === "skydive_perceive") {
+    if (name === "maxvel_perceive") {
       await daemon.ensure();
       const p = await daemon.perceive({
         diff: args.diff !== false,
@@ -108,7 +108,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
     }
 
-    if (name === "skydive_act_batch") {
+    if (name === "maxvel_act_batch") {
       await daemon.ensure();
       const res = await daemon.actBatch(args.actions || [], {
         allowHighRisk: Boolean(args.allow_high_risk),
@@ -117,7 +117,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
 
-    if (name === "skydive_annotate") {
+    if (name === "maxvel_annotate") {
       await daemon.ensure();
       const res = args.clear
         ? await daemon.clearOverlay()
@@ -125,7 +125,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
 
-    if (name === "skydive_run_task") {
+    if (name === "maxvel_run_task") {
       const next = runLock.then(() =>
         orchestrator.runTask({
           task: args.task || "",
@@ -143,7 +143,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
 
-    if (name === "skydive_list_macros") {
+    if (name === "maxvel_list_macros") {
       return { content: [{ type: "text", text: JSON.stringify(reflex.listMacros(), null, 2) }] };
     }
 

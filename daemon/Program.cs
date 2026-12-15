@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
 
-namespace SkyDiveDaemon;
+namespace MaxVelocityDaemon;
 
 internal static class Native
 {
@@ -245,7 +245,7 @@ internal sealed class OverlayForm : Form
 
             if (kind == "banner")
             {
-                string txt = string.IsNullOrWhiteSpace(item.Text) ? "SKYDIVE-LOCAL" : item.Text;
+                string txt = string.IsNullOrWhiteSpace(item.Text) ? "MAXIMUM VELOCITY" : item.Text;
                 var sz = g.MeasureString(txt, bannerFont);
                 var prim = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1280, 720);
                 int bx = (prim.Left - vLeft) + Math.Max(16, prim.Width / 2 - (int)sz.Width / 2 - 14);
@@ -541,7 +541,7 @@ internal static class Program
         _listener = listener;
         listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
         listener.Start();
-        Console.WriteLine($"[SkyDiveDaemon] Listening on http://127.0.0.1:{Port} (PID {SelfPid})");
+        Console.WriteLine($"[MaxVelocityDaemon] Listening on http://127.0.0.1:{Port} (PID {SelfPid})");
 
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); try { listener.Stop(); } catch { } };
@@ -554,7 +554,7 @@ internal static class Program
                 _ = Task.Run(() => HandleRequestAsync(ctx, cts));
             }
             catch (HttpListenerException) when (cts.IsCancellationRequested) { break; }
-            catch (Exception ex) { Console.Error.WriteLine($"[SkyDiveDaemon] Listener error: {ex.Message}"); }
+            catch (Exception ex) { Console.Error.WriteLine($"[MaxVelocityDaemon] Listener error: {ex.Message}"); }
         }
 
         _ocrWorker.Dispose();
@@ -578,7 +578,7 @@ internal static class Program
                         _overrideReason = "double_escape_stop";
                         _armed = false;
                         _lastEscTick = 0;
-                        ShowHudBanner("SKYDIVE STOPPED (ESC x2)", "red", 2500);
+                        ShowHudBanner("MAXIMUM VELOCITY STOPPED (ESC x2)", "red", 2500);
                     }
                     else _lastEscTick = now;
                 }
@@ -638,10 +638,10 @@ internal static class Program
                 return;
             }
 
-            string? expectedToken = Environment.GetEnvironmentVariable("SKYDIVE_DAEMON_TOKEN");
-            if (!string.IsNullOrEmpty(expectedToken) && req.HttpMethod != "OPTIONS" && req.Headers["X-SkyDive-Token"] != expectedToken)
+            string? expectedToken = Environment.GetEnvironmentVariable("MAXVEL_DAEMON_TOKEN");
+            if (!string.IsNullOrEmpty(expectedToken) && req.HttpMethod != "OPTIONS" && req.Headers["X-MaxVel-Token"] != expectedToken)
             {
-                await WriteJsonAsync(res, 401, new { ok = false, error = "Invalid or missing X-SkyDive-Token." });
+                await WriteJsonAsync(res, 401, new { ok = false, error = "Invalid or missing X-MaxVel-Token." });
                 return;
             }
 
@@ -651,7 +651,7 @@ internal static class Program
             if (req.HttpMethod == "OPTIONS")
             {
                 res.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-                res.Headers.Add("Access-Control-Allow-Headers", "Content-Type, X-SkyDive-Token");
+                res.Headers.Add("Access-Control-Allow-Headers", "Content-Type, X-MaxVel-Token");
                 res.StatusCode = 204;
                 res.Close();
                 return;
@@ -876,7 +876,7 @@ internal static class Program
     {
         var sw = Stopwatch.StartNew();
         Rectangle roi = GetActiveRoi(fullScreen);
-        string tmp = Path.Combine(Path.GetTempPath(), $"skydive_ocr_{Environment.CurrentManagedThreadId}.bmp");
+        string tmp = Path.Combine(Path.GetTempPath(), $"maxvel_ocr_{Environment.CurrentManagedThreadId}.bmp");
         try
         {
             using (var bmp = new Bitmap(roi.Width, roi.Height, PixelFormat.Format24bppRgb))

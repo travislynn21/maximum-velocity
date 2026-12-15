@@ -1,7 +1,7 @@
 import { streamChatLines } from "../core/llm_client.mjs";
 
 // Static system prompt kept under ~200 tokens so local KV-cache hits 100% across turns.
-export const OPERATOR_SYSTEM_PROMPT = `SkyDive-Local Windows operator. Output ONLY Micro-DSL lines:
+export const OPERATOR_SYSTEM_PROMPT = `Maximum Velocity Windows operator. Output ONLY Micro-DSL lines:
 SAY <brief status>
 OVERLAY <id|x,y> <label> [cyan|lime|orange]
 ACT click <id|x,y> [left|right|double]

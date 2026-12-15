@@ -1,14 +1,14 @@
 {
-  "name": "skydive-local",
+  "name": "maximum-velocity",
   "version": "2.0.0",
   "description": "Ultra-low-compute, multi-agent local AI desktop operator for Windows with native UIA, WinRT OCR, adaptive Set-of-Mark vision, click-through overlays, and LM Studio / Ollama / llama.cpp support.",
   "type": "module",
   "bin": {
-    "skydive": "./cli/skydive.mjs"
+    "maxvel": "./cli/maxvel.mjs"
   },
   "scripts": {
     "start": "node ./ui/server_ui.mjs",
-    "cli": "node ./cli/skydive.mjs",
+    "cli": "node ./cli/maxvel.mjs",
     "mcp": "node ./mcp/server.mjs",
     "test": "node ./tests/run_e2e_suite.mjs"
   },

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { execSync } from "node:child_process";
-import { SkyDiveOrchestrator } from "../core/orchestrator.mjs";
+import { MaxVelocityOrchestrator } from "../core/orchestrator.mjs";
 
 function printUsage() {
-  console.log("Usage: skydive --task \"<goal>\" [--mode fast|balanced|vision] [--dry-run] [--no-reflex] [--voice] [--api-base URL] [--model ID] [--max-steps N] [--allow-high-risk] [--json]");
+  console.log("Usage: maxvel --task \"<goal>\" [--mode fast|balanced|vision] [--dry-run] [--no-reflex] [--voice] [--api-base URL] [--model ID] [--max-steps N] [--allow-high-risk] [--json]");
 }
 
 function parseArgs(argv) {
@@ -66,17 +66,17 @@ async function main() {
     return;
   }
   if (opts.voice && !opts.task) {
-    if (!opts.json) console.log("[SkyDive-Local] Listening (8s)...");
+    if (!opts.json) console.log("[Maximum Velocity] Listening (8s)...");
     opts.task = captureVoice(8);
     if (!opts.task) throw new Error("No voice command detected.");
-    if (!opts.json) console.log(`[SkyDive-Local] Heard: "${opts.task}"`);
+    if (!opts.json) console.log(`[Maximum Velocity] Heard: "${opts.task}"`);
   }
   if (!opts.task) {
-    console.error("Usage: skydive --task \"<goal>\" [--mode fast|balanced|vision] [--dry-run] [--no-reflex] [--voice] [--api-base URL] [--model ID] [--json]");
+    printUsage();
     process.exit(1);
   }
 
-  const orch = new SkyDiveOrchestrator();
+  const orch = new MaxVelocityOrchestrator();
   const res = await orch.runTask({
     ...opts,
     onEvent: (ev) => {
@@ -96,12 +96,12 @@ async function main() {
   if (opts.json) {
     console.log(JSON.stringify(res, null, 2));
   } else {
-    console.log(`[SkyDive-Local] Status=${res.status} Total=${res.total_ms}ms Tokens=${res.llm_tokens} Actions=${res.total_actions}`);
+    console.log(`[Maximum Velocity] Status=${res.status} Total=${res.total_ms}ms Tokens=${res.llm_tokens} Actions=${res.total_actions}`);
   }
   if (!res.ok) process.exit(1);
 }
 
 main().catch((err) => {
-  console.error(`[SkyDive-Local] Error: ${err.message}`);
+  console.error(`[Maximum Velocity] Error: ${err.message}`);
   process.exit(1);
 });

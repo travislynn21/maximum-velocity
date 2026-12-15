@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..");
-export const DAEMON_URL = process.env.SKYDIVE_DAEMON_URL || "http://127.0.0.1:18765";
-export const DAEMON_EXE = path.join(REPO_ROOT, "bin", "SkyDiveDaemon.exe");
+export const DAEMON_URL = process.env.MAXVEL_DAEMON_URL || "http://127.0.0.1:18765";
+export const DAEMON_EXE = path.join(REPO_ROOT, "bin", "MaxVelocityDaemon.exe");
 
 async function request(endpoint, init = {}, timeoutMs = 15000) {
   const res = await fetch(`${DAEMON_URL}${endpoint}`, {
@@ -25,7 +25,7 @@ export async function ensureDaemon() {
   } catch {}
 
   if (!fs.existsSync(DAEMON_EXE)) {
-    throw new Error(`SkyDiveDaemon.exe not found at ${DAEMON_EXE}. Run scripts/setup.ps1 first.`);
+    throw new Error(`MaxVelocityDaemon.exe not found at ${DAEMON_EXE}. Run scripts/setup.ps1 first.`);
   }
 
   const child = spawn(DAEMON_EXE, [], {
@@ -43,7 +43,7 @@ export async function ensureDaemon() {
       if (h?.ok) return h;
     } catch {}
   }
-  throw new Error(`Timed out waiting for SkyDiveDaemon at ${DAEMON_URL}`);
+  throw new Error(`Timed out waiting for MaxVelocityDaemon at ${DAEMON_URL}`);
 }
 
 export const daemon = {

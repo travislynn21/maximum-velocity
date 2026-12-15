@@ -6,7 +6,7 @@ import { OperatorAgent } from "../agents/operator_agent.mjs";
 import { VerifierAgent } from "../agents/verifier_agent.mjs";
 import { SkillDistiller } from "../agents/skill_distiller.mjs";
 
-export class SkyDiveOrchestrator {
+export class MaxVelocityOrchestrator {
   constructor() {
     this.safety = new SafetySentinel();
     this.reflex = new ReflexRouter();
@@ -180,7 +180,7 @@ export class SkyDiveOrchestrator {
             kind: "banner",
             x: 0,
             y: 0,
-            text: `SKYDIVE [${step}] ${plan.status}`.slice(0, 72),
+            text: `MAXIMUM VELOCITY [${step}] ${plan.status}`.slice(0, 72),
             color: dryRun ? "cyan" : "lime"
           });
           await daemon.overlay(overlayItems, { ttlMs: 3000 }).catch(() => {});
