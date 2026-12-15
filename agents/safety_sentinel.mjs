@@ -17,7 +17,7 @@ export class SafetySentinel {
     if (allowHighRisk) return { safe: true };
 
     const op = (action?.op || "").toLowerCase();
-    if (op === "type" && action.text) {
+    if ((op === "type" || op === "set_value") && action.text) {
       for (const rx of this.textRegexes) {
         if (rx.test(action.text)) {
           return { safe: false, reason: `Destructive text blocked by SafetySentinel: "${action.text}"` };
@@ -45,7 +45,7 @@ export class SafetySentinel {
       }
     }
 
-    if (op === "click" || op === "move") {
+    if (op === "click" || op === "move" || op === "invoke" || op === "smart_click" || op === "set_value") {
       let el = null;
       if (action.id != null) {
         el = elements.find((e) => e.id === action.id);

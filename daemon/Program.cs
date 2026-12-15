@@ -29,6 +29,7 @@ internal static class Native
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
 
+    public const int VK_LBUTTON = 0x01;
     public const int VK_ESCAPE = 0x1B;
     public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     public const uint MOUSEEVENTF_LEFTUP = 0x0004;
@@ -40,7 +41,10 @@ internal static class Native
     public const uint INPUT_KEYBOARD = 1;
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint KEYEVENTF_UNICODE = 0x0004;
+    public const int SW_MAXIMIZE = 3;
+    public const int SW_MINIMIZE = 6;
     public const int SW_RESTORE = 9;
+    public const uint WM_CLOSE = 0x0010;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int X; public int Y; }
@@ -86,6 +90,10 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT Point);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
@@ -386,7 +394,11 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
             _stdin!.WriteLine(bmpPath);
             _stdin.Flush();
             var readTask = _stdout!.ReadLineAsync();
-            if (!readTask.Wait(4000)) return new();
+            if (!readTask.Wait(4000))
+            {
+                Dispose();
+                return new();
+            }
             string? json = readTask.Result;
             if (string.IsNullOrWhiteSpace(json)) return new();
             var sanitized = new string(json.Where(c => c >= ' ').ToArray());
@@ -451,6 +463,39 @@ internal sealed class OverlayRequest
     [JsonPropertyName("ttl_ms")] public int TtlMs { get; set; } = 3500;
 }
 
+internal sealed class PrivacyRequest
+{
+    [JsonPropertyName("patterns")] public List<string>? Patterns { get; set; }
+}
+
+internal sealed class ClipboardRequest
+{
+    [JsonPropertyName("text")] public string? Text { get; set; }
+}
+
+internal sealed class WindowManageRequest
+{
+    [JsonPropertyName("action")] public string Action { get; set; } = "focus";
+    [JsonPropertyName("title_contains")] public string TitleContains { get; set; } = "";
+}
+
+internal sealed class FindClickRequest
+{
+    [JsonPropertyName("query")] public string Query { get; set; } = "";
+    [JsonPropertyName("button")] public string? Button { get; set; }
+    [JsonPropertyName("invoke_first")] public bool InvokeFirst { get; set; } = true;
+    [JsonPropertyName("ocr_fallback")] public bool OcrFallback { get; set; } = true;
+    [JsonPropertyName("allow_high_risk")] public bool AllowHighRisk { get; set; }
+}
+
+internal sealed class WaitForRequest
+{
+    [JsonPropertyName("window_contains")] public string? WindowContains { get; set; }
+    [JsonPropertyName("text_contains")] public string? TextContains { get; set; }
+    [JsonPropertyName("timeout_ms")] public int TimeoutMs { get; set; } = 6000;
+    [JsonPropertyName("poll_ms")] public int PollMs { get; set; } = 250;
+}
+
 internal static class Program
 {
     private const int Port = 18765;
@@ -473,8 +518,16 @@ internal static class Program
 
     private static readonly object _cacheLock = new();
     private static readonly object _lumaLock = new();
+    private static readonly object _privacyLock = new();
+    private static readonly object _recordLock = new();
     private static HttpListener? _listener;
     private static Dictionary<int, UiElementInfo> _cachedElements = new();
+    private static Dictionary<int, AutomationElement> _cachedAutoElements = new();
+    private static List<string> _privacyPatterns = LoadInitialPrivacyPatterns();
+    private static volatile bool _recording = false;
+    private static bool _prevLeftDown = false;
+    private static IntPtr _recordLastHwnd = IntPtr.Zero;
+    private static readonly List<ActionStep> _recordedSteps = new();
     private static IntPtr _prevHwnd = IntPtr.Zero;
     private static Dictionary<string, UiElementInfo> _prevBySigKey = new();
     private static string _prevTreeHash = "";
@@ -600,6 +653,49 @@ internal static class Program
                         }
                     }
                 }
+
+                bool leftDown = (Native.GetAsyncKeyState(Native.VK_LBUTTON) & 0x8000) != 0;
+                bool isRec;
+                lock (_recordLock) isRec = _recording;
+                if (isRec && leftDown && !_prevLeftDown && Native.GetCursorPos(out var clickPt))
+                {
+                    IntPtr fg = Native.GetForegroundWindow();
+                    string winTitle = GetWindowTitle(fg);
+                    Native.GetWindowThreadProcessId(fg, out uint fgPid);
+                    string proc = "";
+                    try { proc = Process.GetProcessById((int)fgPid).ProcessName; } catch { }
+
+                    IntPtr ptWin = Native.WindowFromPoint(clickPt);
+                    IntPtr ptRoot = ptWin != IntPtr.Zero ? Native.GetAncestor(ptWin, 2) : IntPtr.Zero;
+                    string ptTitle = ptRoot != IntPtr.Zero ? GetWindowTitle(ptRoot) : "";
+                    string ptProc = "";
+                    if (ptRoot != IntPtr.Zero)
+                    {
+                        Native.GetWindowThreadProcessId(ptRoot, out uint ptPid);
+                        try { ptProc = Process.GetProcessById((int)ptPid).ProcessName; } catch { }
+                    }
+
+                    if ((int)fgPid != SelfPid && !IsWindowBlackout(winTitle, proc) && !IsWindowBlackout(ptTitle, ptProc))
+                    {
+                        lock (_recordLock)
+                        {
+                            if (_recording)
+                            {
+                                if (fg != _recordLastHwnd && !string.IsNullOrWhiteSpace(winTitle))
+                                {
+                                    _recordLastHwnd = fg;
+                                    _recordedSteps.Add(new ActionStep
+                                    {
+                                        Op = "focus_window",
+                                        TitleContains = winTitle.Length > 40 ? winTitle[..40] : winTitle
+                                    });
+                                }
+                                _recordedSteps.Add(new ActionStep { Op = "click", X = clickPt.X, Y = clickPt.Y, Button = "left" });
+                            }
+                        }
+                    }
+                }
+                _prevLeftDown = leftDown;
             }
             catch { }
             Thread.Sleep(10);
@@ -614,12 +710,14 @@ internal static class Program
         }, append: false);
     }
 
-    private static bool IsLocalOrigin(string? origin) =>
-        string.IsNullOrEmpty(origin) ||
-        origin.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase) ||
-        origin.StartsWith("http://localhost:", StringComparison.OrdinalIgnoreCase) ||
-        origin.Equals("http://127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
-        origin.Equals("http://localhost", StringComparison.OrdinalIgnoreCase);
+    private static bool IsLocalOrigin(string? origin)
+    {
+        if (string.IsNullOrEmpty(origin)) return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        return uri.Scheme == Uri.UriSchemeHttp &&
+               (uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase));
+    }
 
     private static async Task HandleRequestAsync(HttpListenerContext ctx, CancellationTokenSource cts)
     {
@@ -657,7 +755,7 @@ internal static class Program
                 return;
             }
 
-            if (req.HttpMethod == "POST" && (path == "/act" || path == "/act_one" || path == "/overlay"))
+            if (req.HttpMethod == "POST" && (path == "/act" || path == "/act_one" || path == "/overlay" || path == "/privacy" || path == "/clipboard" || path == "/windows" || path == "/find_and_click" || path == "/wait_for"))
             {
                 string ct = req.ContentType ?? "";
                 if (!ct.Contains("application/json", StringComparison.OrdinalIgnoreCase))
@@ -744,6 +842,7 @@ internal static class Program
                 _overrideTriggered = true;
                 _overrideReason = "ui_emergency_stop";
                 _armed = false;
+                lock (_recordLock) { _recording = false; }
                 ShowHudBanner("MAXIMUM VELOCITY STOPPED", "red", 2200);
                 await WriteJsonAsync(res, 200, new { ok = true, stopped = true, armed = false });
                 return;
@@ -839,6 +938,128 @@ internal static class Program
                 return;
             }
 
+            if (req.HttpMethod == "GET" && path == "/privacy")
+            {
+                List<string> snapshot;
+                lock (_privacyLock) snapshot = new List<string>(_privacyPatterns);
+                await WriteJsonAsync(res, 200, new { ok = true, patterns = snapshot });
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/privacy")
+            {
+                string body = await ReadBodyAsync(req);
+                var pReq = JsonSerializer.Deserialize<PrivacyRequest>(body, JsonOpts) ?? new PrivacyRequest();
+                var clean = (pReq.Patterns ?? new List<string>())
+                    .Select(s => (s ?? "").Trim().ToLowerInvariant())
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .Distinct()
+                    .ToList();
+                lock (_privacyLock) _privacyPatterns = clean;
+                await WriteJsonAsync(res, 200, new { ok = true, patterns = clean });
+                return;
+            }
+
+            if (req.HttpMethod == "GET" && path == "/clipboard")
+            {
+                string clip = await RunOnStaThreadAsync(() =>
+                {
+                    for (int attempt = 0; attempt < 3; attempt++)
+                    {
+                        try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
+                        catch (ExternalException) { Thread.Sleep(35); }
+                    }
+                    return Clipboard.ContainsText() ? Clipboard.GetText() : "";
+                });
+                await WriteJsonAsync(res, 200, new { ok = true, text = clip, length = clip.Length });
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/clipboard")
+            {
+                string body = await ReadBodyAsync(req);
+                var cReq = JsonSerializer.Deserialize<ClipboardRequest>(body, JsonOpts) ?? new ClipboardRequest();
+                string txt = cReq.Text ?? "";
+                await RunOnStaThreadAsync(() =>
+                {
+                    for (int attempt = 0; attempt < 3; attempt++)
+                    {
+                        try
+                        {
+                            if (string.IsNullOrEmpty(txt)) Clipboard.Clear();
+                            else Clipboard.SetText(txt);
+                            return true;
+                        }
+                        catch (ExternalException) { Thread.Sleep(35); }
+                    }
+                    if (string.IsNullOrEmpty(txt)) Clipboard.Clear();
+                    else Clipboard.SetText(txt);
+                    return true;
+                });
+                await WriteJsonAsync(res, 200, new { ok = true, length = txt.Length });
+                return;
+            }
+
+            if (req.HttpMethod == "GET" && path == "/windows")
+            {
+                await WriteJsonAsync(res, 200, new { ok = true, windows = ListVisibleWindows(30) });
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/windows")
+            {
+                string body = await ReadBodyAsync(req);
+                var wReq = JsonSerializer.Deserialize<WindowManageRequest>(body, JsonOpts) ?? new WindowManageRequest();
+                var payload = ManageWindow(wReq);
+                await WriteJsonAsync(res, 200, payload);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/find_and_click")
+            {
+                string body = await ReadBodyAsync(req);
+                var fReq = JsonSerializer.Deserialize<FindClickRequest>(body, JsonOpts) ?? new FindClickRequest();
+                var payload = await FindAndClickAsync(fReq);
+                await WriteJsonAsync(res, 200, payload);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/wait_for")
+            {
+                string body = await ReadBodyAsync(req);
+                var wReq = JsonSerializer.Deserialize<WaitForRequest>(body, JsonOpts) ?? new WaitForRequest();
+                var payload = await WaitForAsync(wReq);
+                await WriteJsonAsync(res, 200, payload);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/record/start")
+            {
+                lock (_recordLock)
+                {
+                    _recordedSteps.Clear();
+                    _recordLastHwnd = IntPtr.Zero;
+                    _recording = true;
+                }
+                ShowHudBanner("RECORDING CLICKS (SHOW ME ONCE)...", "amber", 4000);
+                await WriteJsonAsync(res, 200, new { ok = true, recording = true });
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/record/stop")
+            {
+                List<ActionStep> steps;
+                lock (_recordLock)
+                {
+                    _recording = false;
+                    steps = new List<ActionStep>(_recordedSteps);
+                    _recordedSteps.Clear();
+                }
+                _overlay?.ClearItems();
+                await WriteJsonAsync(res, 200, new { ok = true, recording = false, count = steps.Count, steps });
+                return;
+            }
+
             if (req.HttpMethod == "POST" && path == "/shutdown")
             {
                 await WriteJsonAsync(res, 200, new { ok = true, shutting_down = true });
@@ -868,6 +1089,101 @@ internal static class Program
         return tcs.Task;
     }
 
+    private static Task<T> RunOnStaThreadAsync<T>(Func<T> func)
+    {
+        var tcs = new TaskCompletionSource<T>();
+        var t = new Thread(() =>
+        {
+            try { tcs.SetResult(func()); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return tcs.Task;
+    }
+
+    private static List<string> LoadInitialPrivacyPatterns()
+    {
+        var defaults = new List<string>
+        {
+            "1password", "bitwarden", "keepass", "metamask", "phantom",
+            "bank", "signal", ".env", "incognito", "inprivate", "password"
+        };
+        try
+        {
+            string cfgPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "config", "privacy_blackout.json"));
+            if (File.Exists(cfgPath))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(cfgPath));
+                if (doc.RootElement.TryGetProperty("blackout_windows", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                {
+                    var loaded = arr.EnumerateArray()
+                        .Select(x => (x.GetString() ?? "").Trim().ToLowerInvariant())
+                        .Where(s => !string.IsNullOrEmpty(s))
+                        .Distinct()
+                        .ToList();
+                    if (loaded.Count > 0) return loaded;
+                }
+            }
+        }
+        catch { }
+        return defaults;
+    }
+
+    private static bool IsWindowBlackout(string title, string procName)
+    {
+        string t = (title ?? "").ToLowerInvariant();
+        string p = (procName ?? "").ToLowerInvariant();
+        List<string> patterns;
+        lock (_privacyLock) patterns = new List<string>(_privacyPatterns);
+        foreach (string pat in patterns)
+        {
+            if (string.IsNullOrEmpty(pat)) continue;
+            if (t.Contains(pat, StringComparison.Ordinal) || p.Contains(pat, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static int ApplyPrivacyMasks(Bitmap bmp, Rectangle roi)
+    {
+        int masked = 0;
+        var rects = new List<Rectangle>();
+        Native.EnumWindows((hWnd, _) =>
+        {
+            if (!Native.IsWindowVisible(hWnd) || Native.IsIconic(hWnd)) return true;
+            Native.GetWindowThreadProcessId(hWnd, out uint pid);
+            if ((int)pid == SelfPid) return true;
+            string title = GetWindowTitle(hWnd);
+            string proc = "";
+            try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { }
+            if (!IsWindowBlackout(title, proc)) return true;
+            if (Native.GetWindowRect(hWnd, out var wr))
+            {
+                var r = Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom);
+                r.Intersect(roi);
+                if (r.Width > 8 && r.Height > 8) rects.Add(r);
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        if (rects.Count == 0) return 0;
+        using var g = Graphics.FromImage(bmp);
+        using var fill = new SolidBrush(Color.FromArgb(9, 14, 25));
+        using var border = new Pen(Color.FromArgb(255, 70, 85), 2f);
+        using var txtBrush = new SolidBrush(Color.FromArgb(255, 166, 32));
+        using var font = new Font("Consolas", 11f, FontStyle.Bold);
+        foreach (var r in rects)
+        {
+            var local = new Rectangle(r.X - roi.X, r.Y - roi.Y, r.Width, r.Height);
+            g.FillRectangle(fill, local);
+            g.DrawRectangle(border, local);
+            g.DrawString("PRIVACY BLACKOUT", font, txtBrush, local.X + 10, local.Y + 10);
+            masked++;
+        }
+        return masked;
+    }
+
     private static Rectangle GetActiveRoi(bool fullScreen)
     {
         Rectangle screenBounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
@@ -893,6 +1209,7 @@ internal static class Program
             {
                 using (var g = Graphics.FromImage(bmp))
                     g.CopyFromScreen(roi.Location, Point.Empty, roi.Size, CopyPixelOperation.SourceCopy);
+                ApplyPrivacyMasks(bmp, roi);
                 bmp.Save(tmp, ImageFormat.Bmp);
             }
             var rawLines = _ocrWorker.RecognizeFile(tmp);
@@ -937,6 +1254,13 @@ internal static class Program
         if (fg != IntPtr.Zero)
         {
             Native.GetWindowThreadProcessId(fg, out uint fgPid);
+            string proc = "";
+            try { proc = Process.GetProcessById((int)fgPid).ProcessName; } catch { }
+            if (IsWindowBlackout(title, proc))
+            {
+                sw.Stop();
+                return new { ok = true, redacted = true, reason = "privacy_blackout", window_title = "[REDACTED]", text = "", length = 0, elapsed_ms = sw.ElapsedMilliseconds };
+            }
             if ((int)fgPid != SelfPid)
             {
                 try
@@ -952,6 +1276,7 @@ internal static class Program
                         if (count++ >= 12 || sw.ElapsedMilliseconds > 300) break;
                         try
                         {
+                            if (el.Current.IsPassword) continue;
                             if (el.TryGetCurrentPattern(TextPattern.Pattern, out object tpObj) && tpObj is TextPattern tp)
                             {
                                 string t = tp.DocumentRange.GetText(4000) ?? "";
@@ -984,7 +1309,37 @@ internal static class Program
         try { procName = Process.GetProcessById((int)fgPid).ProcessName; } catch { }
 
         Rectangle winRect = GetActiveRoi(false);
+        if (IsWindowBlackout(title, procName))
+        {
+            lock (_cacheLock)
+            {
+                _cachedElements = new Dictionary<int, UiElementInfo>();
+                _cachedAutoElements = new Dictionary<int, AutomationElement>();
+            }
+            sw.Stop();
+            return new
+            {
+                ok = true,
+                redacted = true,
+                reason = "privacy_blackout",
+                perception_tier = 0,
+                elapsed_ms = sw.ElapsedMilliseconds,
+                budget_hit = false,
+                active_window = new { hwnd = fg.ToInt64(), title = "[PRIVACY BLACKOUT]", pid = fgPid, process = procName, x = winRect.X, y = winRect.Y, w = winRect.Width, h = winRect.Height },
+                element_count = 0,
+                tree_hash = "BLACKOUT",
+                unchanged = false,
+                diff_summary = new { added = 0, changed = 0, removed = 0 },
+                compact_tree = "[PRIVACY BLACKOUT ACTIVE — CONTENT REDACTED ON-DEVICE]",
+                compact_delta = "[PRIVACY BLACKOUT ACTIVE — CONTENT REDACTED ON-DEVICE]",
+                approx_tokens = 10,
+                elements = Array.Empty<UiElementInfo>(),
+                open_windows = ListVisibleWindows(15)
+            };
+        }
+
         var elements = new List<UiElementInfo>();
+        var autoMap = new Dictionary<int, AutomationElement>();
         int perceptionTier = 0;
 
         if (fg != IntPtr.Zero && (int)fgPid != SelfPid)
@@ -1015,13 +1370,20 @@ internal static class Program
                                 string val = "";
                                 if (ct == ControlType.Edit || ct == ControlType.ComboBox || ct == ControlType.Document)
                                 {
-                                    if (curr.TryGetCurrentPattern(ValuePattern.Pattern, out object pat) && pat is ValuePattern vp)
+                                    if (curInfo.IsPassword)
                                     {
-                                        try { val = (vp.Current.Value ?? "").Trim(); } catch { }
+                                        val = "[REDACTED]";
                                     }
-                                    if (string.IsNullOrEmpty(val) && curr.TryGetCurrentPattern(TextPattern.Pattern, out object tpObj) && tpObj is TextPattern tp)
+                                    else
                                     {
-                                        try { val = (tp.DocumentRange.GetText(120) ?? "").Trim(); } catch { }
+                                        if (curr.TryGetCurrentPattern(ValuePattern.Pattern, out object pat) && pat is ValuePattern vp)
+                                        {
+                                            try { val = (vp.Current.Value ?? "").Trim(); } catch { }
+                                        }
+                                        if (string.IsNullOrEmpty(val) && curr.TryGetCurrentPattern(TextPattern.Pattern, out object tpObj) && tpObj is TextPattern tp)
+                                        {
+                                            try { val = (tp.DocumentRange.GetText(120) ?? "").Trim(); } catch { }
+                                        }
                                     }
                                 }
 
@@ -1032,9 +1394,11 @@ internal static class Program
                                     int y = (int)Math.Round(rect.Top);
                                     int w = (int)Math.Round(rect.Width);
                                     int h = (int)Math.Round(rect.Height);
+                                    int id = nextId++;
+                                    autoMap[id] = curr;
                                     elements.Add(new UiElementInfo
                                     {
-                                        Id = nextId++,
+                                        Id = id,
                                         Type = ct.ProgrammaticName.Replace("ControlType.", ""),
                                         Name = name,
                                         Value = val,
@@ -1105,6 +1469,7 @@ internal static class Program
         lock (_cacheLock)
         {
             _cachedElements = newDict;
+            _cachedAutoElements = autoMap;
             if (diff && _prevHwnd == fg && !string.IsNullOrEmpty(_prevTreeHash))
             {
                 if (_prevTreeHash == treeHash)
@@ -1181,6 +1546,7 @@ internal static class Program
         using var rawBmp = new Bitmap(roi.Width, roi.Height, PixelFormat.Format24bppRgb);
         using (var g = Graphics.FromImage(rawBmp))
             g.CopyFromScreen(roi.Location, Point.Empty, roi.Size, CopyPixelOperation.SourceCopy);
+        int maskedWindows = ApplyPrivacyMasks(rawBmp, roi);
 
         int outW = Math.Min(maxWidth, roi.Width);
         double scale = (double)outW / roi.Width;
@@ -1250,7 +1616,7 @@ internal static class Program
             ok = true, elapsed_ms = sw.ElapsedMilliseconds,
             width = outW, height = outH, origin_x = roi.X, origin_y = roi.Y,
             scale_x = Math.Round(1.0 / scale, 4), scale_y = Math.Round(1.0 / scale, 4),
-            bytes = bytes.Length, pixel_delta_pct = deltaPct, frame_hash = frameHash, som,
+            bytes = bytes.Length, pixel_delta_pct = deltaPct, frame_hash = frameHash, som, masked_windows = maskedWindows,
             base64_jpeg = Convert.ToBase64String(bytes)
         };
     }
@@ -1285,7 +1651,7 @@ internal static class Program
             {
                 var step = actions[i];
                 string op = (step.Op ?? "").ToLowerInvariant();
-                if (op == "type" && !string.IsNullOrEmpty(step.Text) && DestructiveCmdRegex.IsMatch(step.Text))
+                if ((op == "type" || op == "set_value") && !string.IsNullOrEmpty(step.Text) && DestructiveCmdRegex.IsMatch(step.Text))
                 {
                     ShowHudBanner($"SAFETY BLOCKED: {step.Text}", "red", 3000);
                     return new { ok = false, blocked = true, step_index = i, reason = $"Destructive command pattern blocked: {step.Text}" };
@@ -1308,21 +1674,28 @@ internal static class Program
                         return new { ok = false, blocked = true, step_index = i, reason = "Protected OS hotkey blocked: ctrl+alt+delete" };
                     }
                 }
-                if (op == "click" || op == "move")
+                if (op == "click" || op == "move" || op == "invoke" || op == "smart_click" || op == "set_value")
                 {
-                    UiElementInfo? el = null;
+                    UiElementInfo? flagged = null;
                     lock (_cacheLock)
                     {
-                        if (step.Id.HasValue) _cachedElements.TryGetValue(step.Id.Value, out el);
+                        if (step.Id.HasValue)
+                        {
+                            if (_cachedElements.TryGetValue(step.Id.Value, out var el) && DestructiveUiRegex.IsMatch(el.Name))
+                                flagged = el;
+                        }
                         else if (step.X.HasValue && step.Y.HasValue)
-                            el = _cachedElements.Values.FirstOrDefault(e =>
+                        {
+                            flagged = _cachedElements.Values.FirstOrDefault(e =>
                                 step.X.Value >= e.X && step.X.Value <= e.X + e.W &&
-                                step.Y.Value >= e.Y && step.Y.Value <= e.Y + e.H);
+                                step.Y.Value >= e.Y && step.Y.Value <= e.Y + e.H &&
+                                DestructiveUiRegex.IsMatch(e.Name));
+                        }
                     }
-                    if (el != null && DestructiveUiRegex.IsMatch(el.Name))
+                    if (flagged != null)
                     {
-                        ShowHudBanner($"SAFETY PAUSED: Confirm '{el.Name}'", "orange", 3500);
-                        return new { ok = false, blocked = true, step_index = i, reason = $"High-impact UI control requires allow_high_risk=true: [{el.Id}] {el.Name}" };
+                        ShowHudBanner($"SAFETY PAUSED: Confirm '{flagged.Name}'", "orange", 3500);
+                        return new { ok = false, blocked = true, step_index = i, reason = $"High-impact UI control requires allow_high_risk=true: [{flagged.Id}] {flagged.Name}" };
                     }
                 }
             }
@@ -1351,7 +1724,102 @@ internal static class Program
             var step = actions[i];
             string op = (step.Op ?? "").ToLowerInvariant();
 
-            if (op == "click" || op == "move")
+            if (op == "invoke" || op == "smart_click")
+            {
+                string method = "win32_click";
+                bool invoked = false;
+                AutomationElement? ael = null;
+                UiElementInfo? uel = null;
+                if (step.Id.HasValue)
+                {
+                    lock (_cacheLock)
+                    {
+                        _cachedAutoElements.TryGetValue(step.Id.Value, out ael);
+                        _cachedElements.TryGetValue(step.Id.Value, out uel);
+                    }
+                }
+                if (req.ShowOverlay && uel != null)
+                {
+                    _overlay?.SetItems(new[]
+                    {
+                        new OverlayItem { Kind = "reticle", X = uel.Cx, Y = uel.Cy, Text = $"INVOKE #{uel.Id}", Color = "cyan", ExpiresAtMs = Environment.TickCount64 + 1200 }
+                    }, append: false);
+                }
+                if (ael != null && (step.Button == null || step.Button.Equals("left", StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        if (ael.TryGetCurrentPattern(InvokePattern.Pattern, out object ipObj) && ipObj is InvokePattern ip)
+                        {
+                            ip.Invoke();
+                            invoked = true;
+                            method = "uia_invoke";
+                        }
+                        else if (ael.TryGetCurrentPattern(TogglePattern.Pattern, out object tpObj) && tpObj is TogglePattern tp)
+                        {
+                            tp.Toggle();
+                            invoked = true;
+                            method = "uia_toggle";
+                        }
+                        else if (ael.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object spObj) && spObj is SelectionItemPattern sp)
+                        {
+                            sp.Select();
+                            invoked = true;
+                            method = "uia_select";
+                        }
+                    }
+                    catch { invoked = false; }
+                }
+                if (!invoked)
+                {
+                    if (op == "invoke" && !step.X.HasValue && uel == null)
+                        return new { ok = false, error = $"Cached UI element id {step.Id} not invokable.", step_index = i, completed_steps = completed };
+                    if (!ResolveTargetCoords(step, out int tx, out int ty, out string err))
+                        return new { ok = false, error = err, step_index = i, completed_steps = completed };
+                    MoveCursorSafe(tx, ty);
+                    Thread.Sleep(12);
+                    SendMouseClick(step.Button ?? "left");
+                    method = "win32_click";
+                }
+                log.Add($"{op}({step.Id?.ToString() ?? $"{step.X},{step.Y}"})[{method}]");
+            }
+            else if (op == "set_value")
+            {
+                string txt = step.Text ?? "";
+                bool setOk = false;
+                AutomationElement? ael = null;
+                if (step.Id.HasValue)
+                {
+                    lock (_cacheLock) _cachedAutoElements.TryGetValue(step.Id.Value, out ael);
+                }
+                if (ael != null)
+                {
+                    try
+                    {
+                        if (ael.TryGetCurrentPattern(ValuePattern.Pattern, out object vpObj) && vpObj is ValuePattern vp && !vp.Current.IsReadOnly)
+                        {
+                            vp.SetValue(txt);
+                            setOk = true;
+                        }
+                    }
+                    catch { setOk = false; }
+                }
+                if (!setOk)
+                {
+                    if (step.Id.HasValue || step.X.HasValue || step.Y.HasValue)
+                    {
+                        if (!ResolveTargetCoords(step, out int tx, out int ty, out string err))
+                            return new { ok = false, error = err, step_index = i, completed_steps = completed };
+                        MoveCursorSafe(tx, ty);
+                        Thread.Sleep(12);
+                        SendMouseClick("left");
+                        Thread.Sleep(25);
+                    }
+                    SendUnicodeString(txt);
+                }
+                log.Add($"set_value({txt.Length} chars,direct={setOk})");
+            }
+            else if (op == "click" || op == "move")
             {
                 if (!ResolveTargetCoords(step, out int tx, out int ty, out string err))
                     return new { ok = false, error = err, step_index = i, completed_steps = completed };
@@ -1564,20 +2032,157 @@ internal static class Program
         };
     }
 
-    private static bool FocusWindowByTitle(string needle)
+    private static object ManageWindow(WindowManageRequest req)
     {
-        if (string.IsNullOrWhiteSpace(needle)) return false;
-        IntPtr match = IntPtr.Zero;
-        Native.EnumWindows((hWnd, _) =>
-        {
-            if (!Native.IsWindowVisible(hWnd)) return true;
-            string t = GetWindowTitle(hWnd);
-            if (!string.IsNullOrEmpty(t) && t.Contains(needle, StringComparison.OrdinalIgnoreCase)) { match = hWnd; return false; }
-            return true;
-        }, IntPtr.Zero);
-        if (match == IntPtr.Zero) return false;
-        if (Native.IsIconic(match)) Native.ShowWindow(match, Native.SW_RESTORE);
+        string action = (req.Action ?? "focus").Trim().ToLowerInvariant();
+        string needle = (req.TitleContains ?? "").Trim();
+        if (action == "list")
+            return new { ok = true, windows = ListVisibleWindows(30) };
 
+        IntPtr match = IntPtr.Zero;
+        if (!string.IsNullOrEmpty(needle))
+        {
+            Native.EnumWindows((hWnd, _) =>
+            {
+                if (!Native.IsWindowVisible(hWnd)) return true;
+                string t = GetWindowTitle(hWnd);
+                if (!string.IsNullOrEmpty(t) && t.Contains(needle, StringComparison.OrdinalIgnoreCase)) { match = hWnd; return false; }
+                return true;
+            }, IntPtr.Zero);
+        }
+        else
+        {
+            match = Native.GetForegroundWindow();
+        }
+        if (match == IntPtr.Zero) return new { ok = false, error = $"Window not found: '{needle}'" };
+
+        string matchedTitle = GetWindowTitle(match);
+        Native.GetWindowThreadProcessId(match, out uint matchPid);
+        string matchProc = "";
+        try { matchProc = Process.GetProcessById((int)matchPid).ProcessName; } catch { }
+        if (IsWindowBlackout(matchedTitle, matchProc))
+            return new { ok = false, redacted = true, error = "Window is protected by Privacy Blackout." };
+
+        var area = Screen.FromHandle(match).WorkingArea;
+        bool ok = true;
+        switch (action)
+        {
+            case "focus":
+                if (Native.IsIconic(match)) Native.ShowWindow(match, Native.SW_RESTORE);
+                ok = FocusWindowHandle(match);
+                break;
+            case "minimize":
+                ok = Native.ShowWindow(match, Native.SW_MINIMIZE);
+                break;
+            case "maximize":
+                ok = Native.ShowWindow(match, Native.SW_MAXIMIZE);
+                break;
+            case "restore":
+                ok = Native.ShowWindow(match, Native.SW_RESTORE);
+                break;
+            case "snap_left":
+                Native.ShowWindow(match, Native.SW_RESTORE);
+                ok = Native.MoveWindow(match, area.Left, area.Top, area.Width / 2, area.Height, true);
+                FocusWindowHandle(match);
+                break;
+            case "snap_right":
+                Native.ShowWindow(match, Native.SW_RESTORE);
+                ok = Native.MoveWindow(match, area.Left + area.Width / 2, area.Top, area.Width / 2, area.Height, true);
+                FocusWindowHandle(match);
+                break;
+            case "close":
+                ok = Native.PostMessage(match, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                break;
+            default:
+                return new { ok = false, error = $"Unknown window action: '{action}'" };
+        }
+        return new { ok, action, title = matchedTitle };
+    }
+
+    private static async Task<object> FindAndClickAsync(FindClickRequest req)
+    {
+        string q = (req.Query ?? "").Trim();
+        if (string.IsNullOrEmpty(q)) return new { ok = false, error = "query is required" };
+
+        await RunOnMtaThreadAsync(() => PerceiveForeground(false, req.OcrFallback, 90, 150));
+        List<UiElementInfo> snapshot;
+        lock (_cacheLock) snapshot = _cachedElements.Values.ToList();
+
+        UiElementInfo? best =
+            snapshot.FirstOrDefault(e => e.Name.Equals(q, StringComparison.OrdinalIgnoreCase)) ??
+            snapshot.FirstOrDefault(e => e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)) ??
+            snapshot.FirstOrDefault(e => e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Value.Contains(q, StringComparison.OrdinalIgnoreCase));
+
+        if (best == null)
+            return new { ok = false, matched = false, error = $"No UI element or OCR text matching '{q}' found.", scanned = snapshot.Count };
+
+        var actRes = ExecuteBatch(new ActRequest
+        {
+            AllowHighRisk = req.AllowHighRisk,
+            ShowOverlay = true,
+            Actions = new List<ActionStep>
+            {
+                new() { Op = req.InvokeFirst ? "smart_click" : "click", Id = best.Id, Button = req.Button ?? "left" }
+            }
+        });
+        var actJson = JsonSerializer.SerializeToElement(actRes, JsonOpts);
+        bool actOk = actJson.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
+        bool blocked = actJson.TryGetProperty("blocked", out var blkProp) && blkProp.GetBoolean();
+        bool aborted = actJson.TryGetProperty("aborted", out var abProp) && abProp.GetBoolean();
+        return new { ok = actOk, matched = true, blocked, aborted, target = best, result = actRes };
+    }
+
+    private static async Task<object> WaitForAsync(WaitForRequest req)
+    {
+        var sw = Stopwatch.StartNew();
+        int timeoutMs = Math.Clamp(req.TimeoutMs <= 0 ? 6000 : req.TimeoutMs, 200, 30000);
+        int pollMs = Math.Clamp(req.PollMs <= 0 ? 250 : req.PollMs, 100, 2000);
+        string winNeedle = (req.WindowContains ?? "").Trim();
+        string txtNeedle = (req.TextContains ?? "").Trim();
+        if (string.IsNullOrEmpty(winNeedle) && string.IsNullOrEmpty(txtNeedle))
+            return new { ok = false, matched = false, error = "window_contains or text_contains is required." };
+
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            string fgTitle = GetWindowTitle(fg);
+            Native.GetWindowThreadProcessId(fg, out uint fgPid);
+            string fgProc = "";
+            try { fgProc = Process.GetProcessById((int)fgPid).ProcessName; } catch { }
+            bool isBlackout = IsWindowBlackout(fgTitle, fgProc);
+            string safeTitle = isBlackout ? "[PRIVACY BLACKOUT]" : fgTitle;
+
+            bool winOk = string.IsNullOrEmpty(winNeedle) || (!isBlackout && fgTitle.Contains(winNeedle, StringComparison.OrdinalIgnoreCase));
+
+            if (winOk && string.IsNullOrEmpty(txtNeedle))
+            {
+                return new { ok = true, matched = true, elapsed_ms = sw.ElapsedMilliseconds, window = safeTitle };
+            }
+
+            if (winOk && !string.IsNullOrEmpty(txtNeedle) && !isBlackout)
+            {
+                await RunOnMtaThreadAsync(() => PerceiveForeground(false, true, 90, 150));
+                UiElementInfo? el;
+                lock (_cacheLock)
+                {
+                    el = _cachedElements.Values.FirstOrDefault(e =>
+                        e.Name.Contains(txtNeedle, StringComparison.OrdinalIgnoreCase) ||
+                        e.Value.Contains(txtNeedle, StringComparison.OrdinalIgnoreCase));
+                }
+                if (el != null)
+                {
+                    return new { ok = true, matched = true, elapsed_ms = sw.ElapsedMilliseconds, window = safeTitle, match = el };
+                }
+            }
+            await Task.Delay(pollMs);
+        }
+
+        return new { ok = false, matched = false, elapsed_ms = sw.ElapsedMilliseconds, error = "Timed out waiting for condition." };
+    }
+
+    private static bool FocusWindowHandle(IntPtr match)
+    {
+        if (Native.IsIconic(match)) Native.ShowWindow(match, Native.SW_RESTORE);
         IntPtr fg = Native.GetForegroundWindow();
         uint fgThread = fg != IntPtr.Zero ? Native.GetWindowThreadProcessId(fg, out _) : 0;
         uint curThread = Native.GetCurrentThreadId();
@@ -1595,6 +2200,21 @@ internal static class Program
         }
     }
 
+    private static bool FocusWindowByTitle(string needle)
+    {
+        if (string.IsNullOrWhiteSpace(needle)) return false;
+        IntPtr match = IntPtr.Zero;
+        Native.EnumWindows((hWnd, _) =>
+        {
+            if (!Native.IsWindowVisible(hWnd)) return true;
+            string t = GetWindowTitle(hWnd);
+            if (!string.IsNullOrEmpty(t) && t.Contains(needle, StringComparison.OrdinalIgnoreCase)) { match = hWnd; return false; }
+            return true;
+        }, IntPtr.Zero);
+        if (match == IntPtr.Zero) return false;
+        return FocusWindowHandle(match);
+    }
+
     private static List<string> ListVisibleWindows(int maxCount)
     {
         var list = new List<string>();
@@ -1605,6 +2225,9 @@ internal static class Program
             Native.GetWindowThreadProcessId(hWnd, out uint pid);
             if ((int)pid == SelfPid) return true;
             string t = GetWindowTitle(hWnd);
+            string proc = "";
+            try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { }
+            if (IsWindowBlackout(t, proc)) { list.Add("[PRIVACY BLACKOUT]"); return true; }
             if (!string.IsNullOrWhiteSpace(t) && t != "Program Manager") list.Add(t.Length > 70 ? t[..67] + "..." : t);
             return true;
         }, IntPtr.Zero);
@@ -1627,10 +2250,19 @@ internal static class Program
     private static int ParseInt(string? raw, int def, int min, int max) =>
         int.TryParse(raw, out int v) ? Math.Clamp(v, min, max) : def;
 
-    private static async Task<string> ReadBodyAsync(HttpListenerRequest req)
+    private static async Task<string> ReadBodyAsync(HttpListenerRequest req, int maxBytes = 262144)
     {
-        using var reader = new StreamReader(req.InputStream, req.ContentEncoding ?? Encoding.UTF8);
-        return await reader.ReadToEndAsync();
+        using var ms = new MemoryStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = await req.InputStream.ReadAsync(buf, 0, buf.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes) throw new InvalidOperationException("Request body exceeds 256 KB limit.");
+            ms.Write(buf, 0, read);
+        }
+        return (req.ContentEncoding ?? Encoding.UTF8).GetString(ms.ToArray());
     }
 
     private static async Task WriteJsonAsync(HttpListenerResponse res, int statusCode, object payload)

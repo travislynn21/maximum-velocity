@@ -4,16 +4,20 @@ import { streamChatLines } from "../core/llm_client.mjs";
 export const OPERATOR_SYSTEM_PROMPT = `Maximum Velocity Windows operator. Output ONLY Micro-DSL lines:
 SAY <brief status>
 OVERLAY <id|x,y> <label> [cyan|lime|orange]
+ACT invoke <id>
+ACT set <id> <text>
 ACT click <id|x,y> [left|right|double]
 ACT type <text>
 ACT hotkey <k1+k2>
 ACT scroll <delta>
 ACT focus <title>
 ACT launch <app.exe>
+ACT waitfor <text>
+ACT clip <text>
 ACT wait <ms>
 VISION
 DONE
-Prefer [id] or hotkeys. Emit 1-4 ACT lines then DONE. /no_think`;
+Prefer invoke/set [id] or hotkeys. Emit 1-4 ACT lines then DONE. /no_think`;
 
 export function parseDslLine(line) {
   const s = (line || "").trim();
@@ -52,6 +56,19 @@ export function parseDslLine(line) {
     const op = (sp >= 0 ? rest.slice(0, sp) : rest).toLowerCase();
     const arg = sp >= 0 ? rest.slice(sp + 1).trim() : "";
 
+    if (op === "invoke" || op === "smart_click") {
+      const tokens = arg.split(/\s+/);
+      const coords = parseTargetToken(tokens[0]);
+      return { type: "act", action: { op, ...coords } };
+    }
+    if (op === "set") {
+      const sp2 = arg.indexOf(" ");
+      const idTok = sp2 >= 0 ? arg.slice(0, sp2) : arg;
+      const valTxt = sp2 >= 0 ? arg.slice(sp2 + 1) : "";
+      return { type: "act", action: { op: "set_value", ...parseTargetToken(idTok), text: valTxt } };
+    }
+    if (op === "waitfor") return { type: "act", action: { op: "wait_for", text_contains: arg } };
+    if (op === "clip") return { type: "act", action: { op: "clipboard_set", text: arg } };
     if (op === "click" || op === "move") {
       const tokens = arg.split(/\s+/);
       const coords = parseTargetToken(tokens[0]);

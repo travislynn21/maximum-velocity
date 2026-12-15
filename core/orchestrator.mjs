@@ -5,6 +5,20 @@ import { ReflexRouter } from "../agents/reflex_router.mjs";
 import { OperatorAgent } from "../agents/operator_agent.mjs";
 import { VerifierAgent } from "../agents/verifier_agent.mjs";
 import { SkillDistiller } from "../agents/skill_distiller.mjs";
+import { PrivacyGuardian } from "../agents/privacy_guardian.mjs";
+import { ProgrammaticAgent } from "../agents/programmatic_agent.mjs";
+import { DemoRecorderAgent } from "../agents/demo_recorder_agent.mjs";
+
+export const AGENT_ROSTER = [
+  { id: "reflex_router", name: "ReflexRouter", tier: "Tier -1", role: "Instant 0-token pattern & learned macro matcher" },
+  { id: "privacy_guardian", name: "PrivacyGuardian", tier: "Always-On", role: "On-device window blackout & secret scrubber" },
+  { id: "safety_sentinel", name: "SafetySentinel", tier: "Always-On", role: "Synchronous destructive command/UI blocker" },
+  { id: "operator_agent", name: "OperatorAgent", tier: "Tier 0-2", role: "Streaming Micro-DSL & direct UIA pattern planner" },
+  { id: "programmatic_agent", name: "ProgrammaticAgent", tier: "Fast-Path", role: "find_and_click, wait_for, clipboard & window control" },
+  { id: "verifier_agent", name: "VerifierAgent", tier: "Post-Step", role: "AX/pixel delta tracking & tier escalation" },
+  { id: "skill_distiller", name: "SkillDistiller", tier: "Learning", role: "Converts verified tasks into 0-token macros" },
+  { id: "demo_recorder", name: "DemoRecorderAgent", tier: "Show-Me-Once", role: "Records human clicks into reusable macros" }
+];
 
 export class MaxVelocityOrchestrator {
   constructor() {
@@ -12,6 +26,13 @@ export class MaxVelocityOrchestrator {
     this.reflex = new ReflexRouter();
     this.operator = new OperatorAgent();
     this.distiller = new SkillDistiller();
+    this.privacy = new PrivacyGuardian();
+    this.programmatic = new ProgrammaticAgent();
+    this.recorder = new DemoRecorderAgent();
+  }
+
+  listAgents() {
+    return AGENT_ROSTER;
   }
 
   async runTask({
@@ -27,6 +48,7 @@ export class MaxVelocityOrchestrator {
   }) {
     const runStart = Date.now();
     const health = await daemon.ensure();
+    await this.privacy.syncToDaemon().catch(() => {});
     const emit = (type, data = {}) => onEvent({ type, ts: Date.now(), ...data });
 
     emit("daemon_ready", { screen: `${health.screen_w}x${health.screen_h}`, ram_mb: health.ram_mb });
@@ -98,12 +120,17 @@ export class MaxVelocityOrchestrator {
     try {
       for (let step = 1; step <= maxSteps; step++) {
         const tP = Date.now();
-        const perceive = await daemon.perceive({
+        const rawPerceive = await daemon.perceive({
           diff: step > 1,
           ocrFallback: true,
           maxElements: mode === "vision" ? 65 : 45,
           budgetMs: 140
         });
+        const perceive = {
+          ...rawPerceive,
+          compact_tree: this.privacy.scrubText(rawPerceive.compact_tree || ""),
+          compact_delta: this.privacy.scrubText(rawPerceive.compact_delta || "")
+        };
         const perceiveMs = Date.now() - tP;
 
         const ver = verifier.evaluateStep({
@@ -158,7 +185,14 @@ export class MaxVelocityOrchestrator {
               }
               if (!dryRun && !abortedReason && !blockedReason && !actionError) {
                 const tA = Date.now();
-                const res = await daemon.actOne(cmd.action, { allowHighRisk, showOverlay: true });
+                let res;
+                if (cmd.action.op === "wait_for") {
+                  res = await daemon.waitFor({ textContains: cmd.action.text_contains || "", timeoutMs: 5000 });
+                } else if (cmd.action.op === "clipboard_set") {
+                  res = await daemon.setClipboard(cmd.action.text || "");
+                } else {
+                  res = await daemon.actOne(cmd.action, { allowHighRisk, showOverlay: true });
+                }
                 actTimeAccum += Date.now() - tA;
                 if (res.aborted) abortedReason = res.reason || "override";
                 else if (res.blocked) blockedReason = res.reason || "blocked";

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Maximum Velocity v2 — Desktop AI Command Center</title>
+  <title>Maximum Velocity v3 — Hybrid MCP Desktop Command Center</title>
   <style>
     :root {
       --bg:#090e19; --panel:#101829; --panel2:#0c1322; --line:#1e2c46;
@@ -23,10 +23,10 @@
     }
     .brand { font-weight:800; letter-spacing:.04em; color:var(--cyan); font-size:16px; }
     .subbrand { font-size:11px; color:var(--muted); }
-    .nav { display:flex; gap:6px; }
+    .nav { display:flex; gap:5px; flex-wrap:wrap; }
     .tab-btn {
       background:transparent; border:1px solid transparent; color:var(--muted);
-      padding:7px 13px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px;
+      padding:7px 12px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px;
     }
     .tab-btn:hover { color:var(--txt); border-color:var(--line); }
     .tab-btn.active { background:#132038; color:var(--cyan); border-color:#26406b; }
@@ -39,24 +39,25 @@
     button:disabled { opacity:.55; cursor:not-allowed; }
     button.primary { background:linear-gradient(135deg,#00b4d8,#00e5ff); color:#041018; border:none; }
     button.stop { background:var(--red); color:#fff; border:none; font-weight:700; }
+    button.rec { background:rgba(255,166,32,.14); border-color:var(--amber); color:var(--amber); }
     button.chip { padding:6px 11px; font-size:12px; background:#0d172b; border-color:#223456; }
     input, select, textarea { font:inherit; border-radius:8px; border:1px solid var(--line); background:#080e1a; color:var(--txt); padding:9px 11px; }
-    input[type=text] { flex:1; min-width:220px; }
+    input[type=text] { flex:1; min-width:200px; }
 
     .wrap { max-width:1420px; margin:0 auto; padding:16px 20px; }
     .tab-pane { display:none; }
     .tab-pane.active { display:block; }
     .grid-2 { display:grid; grid-template-columns:1.25fr 1fr; gap:16px; }
     .grid-eq { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:15px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:15px; margin-bottom:16px; }
     h2 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
     .row { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center; }
     .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
     .stat { background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:9px 11px; }
     .stat .k { font-size:11px; color:var(--muted); }
     .stat .v { font-size:17px; font-weight:700; color:var(--cyan); margin-top:3px; }
-    .log { height:310px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#060a12; border:1px solid var(--line); border-radius:9px; padding:10px; line-height:1.55; }
-    .preview { width:100%; border-radius:9px; border:1px solid var(--line); background:#060a12; min-height:240px; object-fit:contain; }
+    .log { height:270px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#060a12; border:1px solid var(--line); border-radius:9px; padding:10px; line-height:1.55; }
+    .preview { width:100%; border-radius:9px; border:1px solid var(--line); background:#060a12; min-height:220px; object-fit:contain; }
     .list-box { max-height:360px; overflow:auto; font-family:Consolas,monospace; font-size:12px; background:#060a12; border:1px solid var(--line); border-radius:9px; padding:8px; line-height:1.5; }
     .macro-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
     .macro-item:last-child { border-bottom:none; }
@@ -64,13 +65,22 @@
     .macro-main { flex:1; cursor:pointer; }
     .macro-pat { font-weight:600; font-size:13px; color:var(--txt); }
     .macro-desc { font-size:11px; color:var(--muted); margin-top:2px; }
+    .roster { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+    .agent-tag { font-size:11px; padding:4px 9px; border-radius:7px; background:#0b1322; border:1px solid #1f3254; color:#b7c8e2; }
+    .agent-tag strong { color:var(--lime); }
     .bar-bg { height:10px; border-radius:999px; background:#070d18; border:1px solid var(--line); overflow:hidden; margin:8px 0; }
     .bar-fill { height:100%; background:linear-gradient(90deg,#00f08c,#00e5ff); width:0%; transition:width .3s ease; }
     .banner-box { padding:10px 12px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:12px; margin-bottom:10px; }
     .guide-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }
     .step-card { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:14px; }
     .step-num { display:inline-block; background:var(--cyan); color:#041018; font-weight:800; border-radius:999px; padding:2px 9px; font-size:12px; margin-bottom:6px; }
-    @media (max-width:980px) { .grid-2, .grid-eq, .guide-grid { grid-template-columns:1fr; } }
+    .tag-row { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+    .zone-pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:rgba(255,70,85,.12); border:1px solid rgba(255,70,85,.4); color:#ff9ca4; font-size:12px; }
+    .zone-x { cursor:pointer; font-weight:800; color:#fff; }
+    .tool-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; font-size:12px; }
+    .tool-card { background:#080e1a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+    .tool-card code { color:var(--cyan); font-weight:700; }
+    @media (max-width:980px) { .grid-2, .grid-eq, .guide-grid, .tool-grid { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
@@ -78,15 +88,16 @@
     <div class="brand-wrap">
       <div class="logo">MV</div>
       <div>
-        <div class="brand">MAXIMUM VELOCITY v2</div>
-        <div class="subbrand">Ultra-Low-Compute Local AI Desktop Operator</div>
+        <div class="brand">MAXIMUM VELOCITY v3</div>
+        <div class="subbrand">8-Agent Hybrid UIA + Privacy Blackout + 12-Tool MCP Operator</div>
       </div>
     </div>
 
     <nav class="nav">
       <button class="tab-btn active" data-tab="mission" onclick="switchTab('mission')">Mission Control</button>
       <button class="tab-btn" data-tab="inspector" onclick="switchTab('inspector')">Screen Inspector</button>
-      <button class="tab-btn" data-tab="safety" onclick="switchTab('safety')">Safety &amp; Macros</button>
+      <button class="tab-btn" data-tab="safety" onclick="switchTab('safety')">Safety &amp; Privacy</button>
+      <button class="tab-btn" data-tab="mcp" onclick="switchTab('mcp')">Connect MCP</button>
       <button class="tab-btn" data-tab="guide" onclick="switchTab('guide')">How To Use</button>
     </nav>
 
@@ -102,56 +113,63 @@
     <!-- TAB 1: MISSION CONTROL -->
     <section id="tab-mission" class="tab-pane active">
       <div class="grid-2">
-        <div class="card">
-          <h2>1. Tell Maximum Velocity What To Do</h2>
-          <div class="row">
-            <input id="task" type="text" placeholder="Type a command, e.g. Open Notepad and type Hello World" onkeydown="if(event.key==='Enter') runTask()" />
-            <button class="ghost" onclick="startVoice()" title="Speak a command">Voice</button>
-            <button id="btn-exec" class="primary" onclick="runTask()">Execute</button>
-          </div>
+        <div>
+          <div class="card">
+            <h2>1. Tell Maximum Velocity What To Do</h2>
+            <div class="row">
+              <input id="task" type="text" placeholder="Type a command, e.g. Open Notepad and type Hello World" onkeydown="if(event.key==='Enter') runTask()" />
+              <button class="ghost" onclick="startVoice()" title="Speak a command">Voice</button>
+              <button id="btn-exec" class="primary" onclick="runTask()">Execute</button>
+            </div>
 
-          <div class="row">
-            <span style="font-size:11px;color:var(--muted);font-weight:700;">TRY ME:</span>
-            <button class="chip" onclick="quickRun('Open Notepad and type Hello from Maximum Velocity!')">Notepad Demo (0 Tokens)</button>
-            <button class="chip" onclick="quickRun('Open Calculator')">Open Calculator</button>
-            <button class="chip" onclick="demoOverlay()">Test Neon Overlay</button>
-            <button class="chip" onclick="testSafety(); switchTab('safety')">Test Safety Blocker</button>
-          </div>
+            <div class="row">
+              <span style="font-size:11px;color:var(--muted);font-weight:700;">TRY ME:</span>
+              <button class="chip" onclick="quickRun('Open Notepad and type Hello from Maximum Velocity!')">Notepad Demo (0 Tokens)</button>
+              <button class="chip" onclick="quickRun('Open Calculator')">Open Calculator</button>
+              <button class="chip" onclick="demoOverlay()">Test Neon Overlay</button>
+              <button class="chip" onclick="testSafety(); switchTab('safety')">Test Safety Blocker</button>
+              <button id="btn-rec-quick" class="rec" onclick="toggleQuickRecord()">Show Me Once (Record)</button>
+            </div>
 
-          <div class="row">
-            <select id="provider" title="Local AI Server"></select>
-            <select id="model" title="Model"></select>
-            <select id="mode" title="Compute Mode">
-              <option value="balanced">Balanced (Auto Tier -1/0/1/2)</option>
-              <option value="fast">Fastest (Text UIA + OCR Only)</option>
-              <option value="vision">Vision (Set-of-Mark Picture)</option>
-            </select>
-            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
-              <input id="dryRun" type="checkbox" /> Safe Dry-Run (Overlay Only)
-            </label>
-          </div>
+            <div class="row">
+              <select id="provider" title="Local AI Server"></select>
+              <select id="model" title="Model"></select>
+              <select id="mode" title="Compute Mode">
+                <option value="balanced">Balanced (Auto Tier -1/0/1/2)</option>
+                <option value="fast">Fastest (Text UIA + OCR Only)</option>
+                <option value="vision">Vision (Set-of-Mark Picture)</option>
+              </select>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
+                <input id="dryRun" type="checkbox" /> Safe Dry-Run (Overlay Only)
+              </label>
+            </div>
 
-          <div class="stats">
-            <div class="stat"><div class="k">Daemon RAM</div><div id="s-ram" class="v">--</div></div>
-            <div class="stat"><div class="k">Active Tier</div><div id="s-tier" class="v">--</div></div>
-            <div class="stat"><div class="k">Tokens Used</div><div id="s-tok" class="v">0</div></div>
-            <div class="stat"><div class="k">Total Time</div><div id="s-ms" class="v">--</div></div>
-          </div>
+            <div class="stats">
+              <div class="stat"><div class="k">Daemon RAM</div><div id="s-ram" class="v">--</div></div>
+              <div class="stat"><div class="k">Active Tier</div><div id="s-tier" class="v">--</div></div>
+              <div class="stat"><div class="k">Tokens Used</div><div id="s-tok" class="v">0</div></div>
+              <div class="stat"><div class="k">Total Time</div><div id="s-ms" class="v">--</div></div>
+            </div>
 
-          <h2>2. Live Multi-Agent Activity Feed</h2>
-          <div id="log" class="log"></div>
+            <h2>2. Live Multi-Agent Activity Feed</h2>
+            <div id="log" class="log"></div>
+
+            <div class="roster" id="agent-roster"></div>
+          </div>
         </div>
 
-        <div class="card">
-          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-            <h2 style="margin:0;">3. Active Window Set-of-Mark Preview</h2>
-            <button class="chip" onclick="refreshPreview()">Refresh Preview</button>
-          </div>
-          <img id="preview" class="preview" alt="Click Refresh Preview to see how the AI reads your active window" />
-          <div id="preview-meta" style="font-size:11px;color:var(--muted);margin-top:8px;">Click Refresh Preview to inspect UI boxes &amp; JPEG size.</div>
+        <div>
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+              <h2 style="margin:0;">3. Active Window Set-of-Mark Preview</h2>
+              <button class="chip" onclick="refreshPreview()">Refresh Preview</button>
+            </div>
+            <img id="preview" class="preview" alt="Click Refresh Preview to see how the AI reads your active window" />
+            <div id="preview-meta" style="font-size:11px;color:var(--muted);margin-top:8px;">Click Refresh Preview to inspect UI boxes &amp; Privacy Blackout masks.</div>
 
-          <h2 style="margin-top:14px;">4. Quick Zero-Token Macros (Click To Run)</h2>
-          <div id="macros-quick" class="list-box" style="max-height:175px;font-family:inherit;padding:0;"></div>
+            <h2 style="margin-top:14px;">4. Quick Zero-Token Macros (Click To Run)</h2>
+            <div id="macros-quick" class="list-box" style="max-height:175px;font-family:inherit;padding:0;"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -182,59 +200,124 @@
       </div>
     </section>
 
-    <!-- TAB 3: SAFETY & MACROS -->
+    <!-- TAB 3: SAFETY & PRIVACY -->
     <section id="tab-safety" class="tab-pane">
       <div class="grid-eq">
-        <div class="card">
-          <h2>Built-In Human Safety Controls</h2>
-          <div class="banner-box">
-            <strong>1. Double-Esc Kill Switch:</strong> Press <code>Esc</code> twice quickly anywhere on Windows to immediately stop the agent.<br/><br/>
-            <strong>2. Mouse Override:</strong> Move your physical mouse more than 45 pixels while an automation is running and it instantly pauses.<br/><br/>
-            <strong>3. SafetySentinel Pre-Check:</strong> Blocks destructive commands (<code>rm -rf</code>, <code>format</code>, <code>reg delete</code>) and dangerous buttons (<em>Delete permanently</em>, <em>Confirm transfer</em>) before a single keystroke fires.
+        <div>
+          <div class="card">
+            <h2>On-Device Privacy Blackout Shield (Beats Cloud Agents)</h2>
+            <div class="banner-box">
+              Windows matching any keyword below are <strong>masked at BOTH the pixel layer and UI tree layer</strong> before OCR, screenshots, or your AI ever sees them. Password fields are always redacted as <code>[REDACTED]</code>.
+            </div>
+            <div class="row">
+              <input id="new-privacy" type="text" placeholder="Add app/window keyword to hide (e.g. bank, quickbooks)" />
+              <button class="primary" onclick="addPrivacyZone()">Protect App</button>
+            </div>
+            <div id="privacy-zones" class="tag-row"></div>
           </div>
-          <div class="row">
-            <button class="primary" onclick="testSafety()">Run Live SafetySentinel Test (rm -rf /)</button>
-            <button class="chip" onclick="demoOverlay()">Show Neon Overlay Test</button>
+
+          <div class="card">
+            <h2>Built-In Human Kill Switches &amp; SafetySentinel</h2>
+            <div class="banner-box">
+              <strong>Double-Esc:</strong> Tap <code>Esc</code> twice anywhere to stop. &nbsp;|&nbsp;
+              <strong>Mouse Override:</strong> Move mouse &gt;45px to pause.
+            </div>
+            <div class="row">
+              <button class="primary" onclick="testSafety()">Run Live SafetySentinel Test (rm -rf /)</button>
+              <button class="chip" onclick="demoOverlay()">Show Neon Overlay Test</button>
+            </div>
+            <div id="safety-result" class="list-box" style="max-height:130px;">Click "Run Live SafetySentinel Test" to verify destructive commands are blocked deterministically.</div>
           </div>
-          <div id="safety-result" class="list-box" style="max-height:190px;">Click "Run Live SafetySentinel Test" to verify destructive commands are blocked deterministically.</div>
         </div>
 
-        <div class="card">
-          <h2>Zero-Token Reflex &amp; Learned Macros</h2>
-          <div class="row">
-            <input id="new-pat" type="text" placeholder="Trigger phrase (e.g. open paint)" />
-            <input id="new-app" type="text" placeholder="App to launch (e.g. mspaint.exe)" />
-            <button class="primary" onclick="addMacro()">Add Macro</button>
+        <div>
+          <div class="card">
+            <h2>"Show Me Once" Click Recorder (Teach Without Coding)</h2>
+            <div class="banner-box">
+              Click <strong>Start Recording</strong>, click through your task once on Windows, then enter a trigger name and click <strong>Stop &amp; Save Macro</strong>. Replay it forever in <strong>0 tokens</strong>!
+            </div>
+            <div class="row">
+              <input id="rec-name" type="text" placeholder="Macro trigger phrase (e.g. open my workspace)" />
+              <button id="btn-rec-start" class="rec" onclick="startRecording()">Start Recording</button>
+              <button id="btn-rec-stop" class="primary" onclick="stopRecording()" disabled>Stop &amp; Save Macro</button>
+            </div>
+            <div id="rec-status" style="font-size:12px;color:var(--muted);">Recorder idle. (Blackout windows &amp; passwords are never recorded.)</div>
           </div>
-          <div id="macros-full" class="list-box" style="max-height:330px;font-family:inherit;padding:0;"></div>
+
+          <div class="card">
+            <h2>Zero-Token Reflex &amp; Learned Macros</h2>
+            <div class="row">
+              <input id="new-pat" type="text" placeholder="Trigger phrase (e.g. open paint)" />
+              <input id="new-app" type="text" placeholder="App to launch (e.g. mspaint.exe)" />
+              <button class="primary" onclick="addMacro()">Add Macro</button>
+            </div>
+            <div id="macros-full" class="list-box" style="max-height:220px;font-family:inherit;padding:0;"></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: HOW TO USE -->
+    <!-- TAB 4: CONNECT MCP -->
+    <section id="tab-mcp" class="tab-pane">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1-Click Universal MCP Auto-Installer</h2>
+          <div class="banner-box">
+            Connect all <strong>12 Maximum Velocity MCP Tools</strong> into your favorite AI app with one click. Automatic <code>.bak</code> backup is created before touching any config file.
+          </div>
+          <div id="mcp-clients-list" class="list-box" style="max-height:260px;font-family:inherit;padding:0;margin-bottom:12px;"></div>
+          <div class="row">
+            <button class="primary" onclick="installMcp('all')">1-Click Install Into All Detected Apps</button>
+            <button class="chip" onclick="refreshMcpStatus()">Rescan Installed Apps</button>
+          </div>
+          <h2>Universal mcpServers JSON (For Any Other MCP Client)</h2>
+          <pre id="mcp-snippet" class="list-box" style="max-height:130px;margin:0;"></pre>
+        </div>
+
+        <div class="card">
+          <h2>All 12 Included MCP Tools (v3.0 Hybrid Engine)</h2>
+          <div class="tool-grid">
+            <div class="tool-card"><code>maxvel_find_and_click</code><br/>Click any button or OCR label by plain-English name in 1 call (uses InvokePattern).</div>
+            <div class="tool-card"><code>maxvel_perceive</code><br/>Compact UIA tree + screen diffs + WinRT OCR fallback + Privacy Blackout.</div>
+            <div class="tool-card"><code>maxvel_act_batch</code><br/>Direct UIA invoke/set_value + Win32 click/type/hotkey/launch with SafetySentinel.</div>
+            <div class="tool-card"><code>maxvel_wait_for</code><br/>Event-driven wait for window or text so slow apps never race.</div>
+            <div class="tool-card"><code>maxvel_read_screen</code><br/>Reads active window text via UIA TextPattern or WinRT OCR (secret-scrubbed).</div>
+            <div class="tool-card"><code>maxvel_clipboard</code><br/>Instant Windows clipboard read/write without GUI copy-paste.</div>
+            <div class="tool-card"><code>maxvel_windows</code><br/>Focus, minimize, maximize, snap left/right, or close any window.</div>
+            <div class="tool-card"><code>maxvel_annotate</code><br/>Draw click-through neon boxes, circles, labels, and HUD banners.</div>
+            <div class="tool-card"><code>maxvel_run_task</code><br/>Full 8-agent autonomous desktop loop with Tier -1 Reflex + streaming Micro-DSL.</div>
+            <div class="tool-card"><code>maxvel_macros</code><br/>List, run, add, or delete zero-token learned macros.</div>
+            <div class="tool-card"><code>maxvel_privacy_zones</code><br/>Add or remove protected app keywords masked on-device.</div>
+            <div class="tool-card"><code>maxvel_stop</code><br/>Instant emergency kill switch + clear overlays.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: HOW TO USE -->
     <section id="tab-guide" class="tab-pane">
       <div class="card">
-        <h2>Maximum Velocity for Dummies — 4 Easy Steps</h2>
+        <h2>Maximum Velocity v3 for Dummies — 4 Easy Steps</h2>
         <div class="guide-grid">
           <div class="step-card">
             <div class="step-num">STEP 1</div>
             <div style="font-weight:700;margin-bottom:4px;">Double-Click SETUP.bat (First Time Only)</div>
-            <div style="color:var(--muted);font-size:13px;">Installs dependencies and compiles the tiny 63 MB Windows background helper (<code>MaxVelocityDaemon.exe</code>). You only need Node.js 20+ and the free .NET Desktop SDK.</div>
+            <div style="color:var(--muted);font-size:13px;">Installs dependencies and compiles the tiny 63 MB Windows helper (<code>MaxVelocityDaemon.exe</code>). Auto-detects .NET 8, 9, or 10.</div>
           </div>
           <div class="step-card">
             <div class="step-num">STEP 2</div>
-            <div style="font-weight:700;margin-bottom:4px;">Start LM Studio or Ollama (Optional for Reflex)</div>
-            <div style="color:var(--muted);font-size:13px;">Built-in commands like <em>"Open Notepad and type..."</em> work with <strong>0 AI tokens</strong> even with LM Studio closed. For general tasks, open LM Studio (or click <strong>Start LM Studio</strong> in the top bar) with any small 3B–9B model.</div>
+            <div style="font-weight:700;margin-bottom:4px;">Connect Your AI App in 1 Click (Connect MCP Tab)</div>
+            <div style="color:var(--muted);font-size:13px;">Open the <strong>Connect MCP</strong> tab and click <strong>Install</strong> next to LM Studio, Claude Desktop, Cursor, or Windsurf — or double-click <code>INSTALL_MCP.bat</code>.</div>
           </div>
           <div class="step-card">
             <div class="step-num">STEP 3</div>
-            <div style="font-weight:700;margin-bottom:4px;">Click a Demo or Type Any Plain-English Goal</div>
-            <div style="color:var(--muted);font-size:13px;">Try <strong>Safe Dry-Run (Overlay Only)</strong> first to see neon target boxes without moving your mouse. Then uncheck Dry-Run and let it click and type for real.</div>
+            <div style="font-weight:700;margin-bottom:4px;">Run a Demo or Record Your Own Clicks</div>
+            <div style="color:var(--muted);font-size:13px;">Try <strong>Notepad Demo (0 Tokens)</strong>, turn on <strong>Safe Dry-Run</strong> to preview neon overlays, or click <strong>Show Me Once</strong> to teach a custom workflow by doing it once.</div>
           </div>
           <div class="step-card">
             <div class="step-num">STEP 4</div>
-            <div style="font-weight:700;margin-bottom:4px;">Take Back Control Anytime</div>
-            <div style="color:var(--muted);font-size:13px;">Wiggle your mouse, tap <code>Esc</code> twice, or hit the red <strong>STOP</strong> button in the top-right corner at any moment to freeze automation instantly.</div>
+            <div style="font-weight:700;margin-bottom:4px;">Total Privacy &amp; Instant Kill Switch</div>
+            <div style="color:var(--muted);font-size:13px;">Add sensitive apps in <strong>Safety &amp; Privacy</strong> so they are blacked out on-device. Wiggle your mouse or tap <code>Esc</code> twice anytime to freeze execution.</div>
           </div>
         </div>
       </div>
@@ -244,6 +327,7 @@
   <script>
     const logEl = document.getElementById("log");
     let providersCache = {};
+    let isRecording = false;
 
     function addLog(msg, color = "#e6eef9") {
       const line = document.createElement("div");
@@ -275,9 +359,14 @@
         else if (ev.type === "llm_ready") addLog(`Connected Local AI: ${ev.provider} / ${ev.model}`, "#00e5ff");
         else if (ev.type === "demo_overlay") addLog(`Rendered ${ev.count} click-through neon overlay item(s).`, "#00e5ff");
         else if (ev.type === "safety_test") addLog(`SafetySentinel test: blocked=${ev.blocked} (${ev.reason})`, "#ffa620");
+        else if (ev.type === "record_start") addLog("Recording clicks (Show Me Once)... Click your target windows!", "#ffa620");
+        else if (ev.type === "record_stop") addLog(`Recording finished: captured ${ev.count} steps.`, "#00f08c");
         else if (ev.type === "step_done") addLog(`Step ${ev.step} [Tier ${ev.perception_tier}] perceive=${ev.perceive_ms}ms ttft=${ev.ttft_ms}ms llm=${ev.llm_ms}ms tok=${ev.prompt_tokens}+${ev.completion_tokens} | ${ev.status}`);
       });
-      es.addEventListener("stopped", () => addLog("EMERGENCY STOP triggered — daemon disarmed.", "#ff4655"));
+      es.addEventListener("stopped", () => {
+        resetRecordingUi("Recording stopped by kill switch.");
+        addLog("EMERGENCY STOP triggered — daemon disarmed.", "#ff4655");
+      });
       es.addEventListener("error", (e) => {
         if (e.data) {
           try { addLog(`Error: ${JSON.parse(e.data).error}`, "#ff4655"); } catch {}
@@ -323,6 +412,94 @@
       }
     }
 
+    function renderPrivacyZones(patterns) {
+      const box = document.getElementById("privacy-zones");
+      box.innerHTML = "";
+      for (const pat of patterns) {
+        const pill = document.createElement("span");
+        pill.className = "zone-pill";
+        const lbl = document.createElement("span");
+        lbl.textContent = pat;
+        const rm = document.createElement("span");
+        rm.className = "zone-x";
+        rm.textContent = "×";
+        rm.title = `Remove ${pat}`;
+        rm.onclick = async () => {
+          await apiJson(`/api/privacy/${encodeURIComponent(pat)}`, { method: "DELETE" });
+          refreshHealth();
+        };
+        pill.appendChild(lbl);
+        pill.appendChild(rm);
+        box.appendChild(pill);
+      }
+    }
+
+    function renderAgents(agents) {
+      const box = document.getElementById("agent-roster");
+      box.innerHTML = "";
+      for (const a of agents) {
+        const tag = document.createElement("span");
+        tag.className = "agent-tag";
+        tag.title = a.role;
+        const st = document.createElement("strong");
+        st.textContent = a.name;
+        tag.appendChild(st);
+        tag.appendChild(document.createTextNode(` (${a.tier})`));
+        box.appendChild(tag);
+      }
+    }
+
+    function renderMcpClients(clients) {
+      const box = document.getElementById("mcp-clients-list");
+      box.innerHTML = "";
+      for (const c of clients) {
+        const row = document.createElement("div");
+        row.className = "macro-item";
+        const left = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "macro-pat";
+        title.textContent = `${c.name} ${c.installed ? "— CONNECTED" : (c.detected ? "— Detected" : "— Not Installed")}`;
+        title.style.color = c.installed ? "var(--lime)" : (c.detected ? "var(--cyan)" : "var(--muted)");
+        const sub = document.createElement("div");
+        sub.className = "macro-desc";
+        sub.textContent = c.configPath;
+        left.appendChild(title);
+        left.appendChild(sub);
+        row.appendChild(left);
+
+        const btn = document.createElement("button");
+        btn.className = c.installed ? "chip" : "primary";
+        btn.textContent = c.installed ? "Update" : "1-Click Install";
+        btn.onclick = () => installMcp(c.id);
+        row.appendChild(btn);
+        box.appendChild(row);
+      }
+    }
+
+    async function refreshMcpStatus() {
+      try {
+        const res = await apiJson("/api/mcp/status");
+        renderMcpClients(res.clients || []);
+        document.getElementById("mcp-snippet").textContent = JSON.stringify(res.snippet || {}, null, 2);
+      } catch (err) {
+        addLog(`MCP scan error: ${err.message}`, "#ff4655");
+      }
+    }
+
+    async function installMcp(clientId) {
+      try {
+        const res = await apiJson("/api/mcp/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ client: clientId })
+        });
+        renderMcpClients(res.clients || []);
+        addLog(`Installed Maximum Velocity MCP into: ${(res.results || []).map(r => r.name).join(", ")}`, "#00f08c");
+      } catch (err) {
+        addLog(`MCP install error: ${err.message}`, "#ff4655");
+      }
+    }
+
     async function refreshHealth() {
       try {
         const res = await apiJson("/api/health");
@@ -357,6 +534,9 @@
         const macros = res.macros || [];
         renderMacrosList("macros-quick", macros, false);
         renderMacrosList("macros-full", macros, true);
+        renderPrivacyZones(res.privacy || []);
+        renderAgents(res.agents || []);
+        if (res.mcp_clients) renderMcpClients(res.mcp_clients);
       } catch (err) {
         addLog(`Health check error: ${err.message}`, "#ff4655");
       }
@@ -383,7 +563,7 @@
         const cap = await apiJson("/api/preview");
         if (cap.base64_jpeg) document.getElementById("preview").src = `data:image/jpeg;base64,${cap.base64_jpeg}`;
         document.getElementById("preview-meta").textContent =
-          `Window: "${cap.active_window?.title || ""}" | Tier ${cap.perception_tier ?? 0} | ${cap.element_count ?? 0} elements (~${cap.approx_tokens ?? 0} text tokens) | ROI JPEG: ${Math.round((cap.bytes || 0) / 1024)} KB`;
+          `Window: "${cap.active_window?.title || ""}" | Tier ${cap.perception_tier ?? 0} | ${cap.element_count ?? 0} elements (~${cap.approx_tokens ?? 0} tokens) | Masked: ${cap.masked_windows || 0} | JPEG: ${Math.round((cap.bytes || 0) / 1024)} KB`;
       } catch (err) {
         addLog(`Preview failed: ${err.message}`, "#ff4655");
       }
@@ -403,17 +583,89 @@
       }
     }
 
+    async function addPrivacyZone() {
+      const pat = document.getElementById("new-privacy").value.trim();
+      if (!pat) return;
+      try {
+        await apiJson("/api/privacy", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pattern: pat })
+        });
+        document.getElementById("new-privacy").value = "";
+        refreshHealth();
+      } catch (err) {
+        addLog(`Privacy add error: ${err.message}`, "#ff4655");
+      }
+    }
+
+    function resetRecordingUi(statusMsg = "") {
+      isRecording = false;
+      document.getElementById("btn-rec-start").disabled = false;
+      document.getElementById("btn-rec-stop").disabled = true;
+      document.getElementById("btn-rec-quick").textContent = "Show Me Once (Record)";
+      if (statusMsg) document.getElementById("rec-status").textContent = statusMsg;
+    }
+
+    async function startRecording() {
+      try {
+        await apiJson("/api/record/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        isRecording = true;
+        document.getElementById("btn-rec-start").disabled = true;
+        document.getElementById("btn-rec-stop").disabled = false;
+        document.getElementById("btn-rec-quick").textContent = "Stop Recording";
+        document.getElementById("rec-status").textContent = "RECORDING LIVE — perform your clicks on Windows now...";
+      } catch (err) {
+        addLog(`Recorder start failed: ${err.message}`, "#ff4655");
+      }
+    }
+
+    async function stopRecording() {
+      const pat = document.getElementById("rec-name").value.trim() || `recorded workflow ${new Date().toLocaleTimeString()}`;
+      try {
+        const res = await apiJson("/api/record/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pattern: pat })
+        });
+        document.getElementById("rec-name").value = "";
+        resetRecordingUi(
+          res.saved_macro
+            ? `Saved macro "${res.saved_macro.pattern}" with ${res.count} steps!`
+            : `Captured ${res.count} steps.`
+        );
+        refreshHealth();
+      } catch (err) {
+        addLog(`Recorder stop failed: ${err.message}`, "#ff4655");
+      }
+    }
+
+    function toggleQuickRecord() {
+      if (!isRecording) startRecording();
+      else stopRecording();
+    }
+
     async function demoOverlay() {
       try {
-        await apiJson("/api/demo-overlay", { method: "POST" });
-      } catch (err) {
-        addLog(`Overlay demo error: ${err.message}`, "#ff4655");
-      }
+        await apiJson("/api/demo-overlay", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+      } catch (err) { addLog(`Overlay demo error: ${err.message}`, "#ff4655"); }
     }
 
     async function testSafety() {
       try {
-        const res = await apiJson("/api/test-safety", { method: "POST" });
+        const res = await apiJson("/api/test-safety", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
         document.getElementById("safety-result").textContent = JSON.stringify(res, null, 2);
       } catch (err) {
         document.getElementById("safety-result").textContent = `Error: ${err.message}`;
@@ -440,7 +692,11 @@
 
     async function startLmStudio() {
       try {
-        const res = await apiJson("/api/start-lmstudio", { method: "POST" });
+        const res = await apiJson("/api/start-lmstudio", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
         addLog(res.message, "#00e5ff");
         setTimeout(refreshHealth, 4500);
       } catch (err) {
@@ -449,8 +705,14 @@
     }
 
     async function emergencyStop() {
-      try { await apiJson("/api/stop", { method: "POST" }); }
-      catch (err) { addLog(`Stop failed: ${err.message}`, "#ff4655"); }
+      try {
+        await apiJson("/api/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        resetRecordingUi();
+      } catch (err) { addLog(`Stop failed: ${err.message}`, "#ff4655"); }
     }
 
     function quickRun(cmd) {
@@ -505,13 +767,14 @@
     }
 
     const initialTab = qs.get("tab");
-    if (initialTab && ["mission", "inspector", "safety", "guide"].includes(initialTab)) {
+    if (initialTab && ["mission", "inspector", "safety", "mcp", "guide"].includes(initialTab)) {
       switchTab(initialTab);
     }
 
-    addLog("Command Center ready. Click a 'TRY ME' demo or type any command.", "#00e5ff");
+    addLog("Command Center v3 ready. Click a 'TRY ME' demo or type any command.", "#00e5ff");
     (async () => {
       await refreshHealth();
+      await refreshMcpStatus();
       if (autoMode === "demo") {
         await refreshPreview();
         document.getElementById("task").value = "Open Notepad and type Hello from Maximum Velocity!";

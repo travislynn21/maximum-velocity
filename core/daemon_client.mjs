@@ -8,9 +8,16 @@ export const REPO_ROOT = path.resolve(__dirname, "..");
 export const DAEMON_URL = process.env.MAXVEL_DAEMON_URL || "http://127.0.0.1:18765";
 export const DAEMON_EXE = path.join(REPO_ROOT, "bin", "MaxVelocityDaemon.exe");
 
+const DAEMON_TOKEN = process.env.MAXVEL_DAEMON_TOKEN || "";
+
 async function request(endpoint, init = {}, timeoutMs = 15000) {
+  const headers = { ...(init.headers || {}) };
+  if (DAEMON_TOKEN) {
+    headers["X-MaxVel-Token"] = DAEMON_TOKEN;
+  }
   const res = await fetch(`${DAEMON_URL}${endpoint}`, {
     ...init,
+    headers,
     signal: AbortSignal.timeout(timeoutMs)
   });
   const text = await res.text();
@@ -80,5 +87,55 @@ export const daemon = {
       body: JSON.stringify({ items, append, ttl_ms: ttlMs })
     }),
   clearOverlay: () => request("/overlay/clear", { method: "POST" }),
+  getPrivacy: () => request("/privacy"),
+  setPrivacy: (patterns) =>
+    request("/privacy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ patterns })
+    }),
+  getClipboard: () => request("/clipboard"),
+  setClipboard: (text) =>
+    request("/clipboard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    }),
+  listWindows: () => request("/windows"),
+  manageWindow: (action, titleContains = "") =>
+    request("/windows", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, title_contains: titleContains })
+    }),
+  findAndClick: ({ query, button = "left", invokeFirst = true, ocrFallback = true, allowHighRisk = false }) =>
+    request("/find_and_click", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query,
+        button,
+        invoke_first: invokeFirst,
+        ocr_fallback: ocrFallback,
+        allow_high_risk: allowHighRisk
+      })
+    }),
+  waitFor: ({ windowContains = "", textContains = "", timeoutMs = 6000, pollMs = 250 }) =>
+    request(
+      "/wait_for",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          window_contains: windowContains,
+          text_contains: textContains,
+          timeout_ms: timeoutMs,
+          poll_ms: pollMs
+        })
+      },
+      Math.max(15000, timeoutMs + 5000)
+    ),
+  recordStart: () => request("/record/start", { method: "POST" }),
+  recordStop: () => request("/record/stop", { method: "POST" }),
   shutdown: () => request("/shutdown", { method: "POST" })
 };

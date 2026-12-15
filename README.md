@@ -1,20 +1,34 @@
-# Maximum Velocity
+# Maximum Velocity v3.0
 
-**Ultra-low-compute, multi-agent local AI desktop operator for Windows.**
+**Ultra-low-compute, 8-agent local AI desktop operator & universal 12-tool MCP server for Windows.**
 
-Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** brings real-time screen perception, click-through visual overlays, mid-stream action execution, instant human override (`Esc × 2` or mouse move), and synchronous safety gating to **100% local AI** — engineered to run smoothly on modest hardware (even a 16 GB RAM CPU/iGPU laptop) with **LM Studio**, **Ollama**, or **llama.cpp**.
+Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** delivers **faster, safer, more accurate** Windows desktop control for **100% free local AI** (**LM Studio, Ollama, llama.cpp**) and **any MCP client** (**Claude Desktop, Cursor, Windsurf, LM Studio**).
 
-> **New to local AI or terminal tools?** Read the **[Visual Beginner's Guide ("Maximum Velocity for Dummies")](docs/HOW_TO_USE.md)** with step-by-step pictures!
+> **New to local AI or terminal tools?** Read the **[Visual Beginner's Guide ("Maximum Velocity for Dummies")](docs/HOW_TO_USE.md)** with step-by-step screenshots!
 
 ![Maximum Velocity Command Center](docs/images/01-command-center-annotated.png)
 
 ---
 
-## 2-Click Quick Start (No Coding Required)
+## Why Maximum Velocity v3 Beats Cloud-Only Computer Use
+
+| Capability | OpenAI Skydive | Maximum Velocity v3.0 |
+| :--- | :--- | :--- |
+| **Platform & Cost** | macOS only, paid Pro/Business tier | **Windows 10/11 + Universal MCP, 100% Free (MIT)** |
+| **On-Device Privacy Blackout** | Missing (streams whole desktop) | **Pixel + UIA Blackout Shield** masks `1Password`, `Bank`, `MetaMask`, `.env` before OCR/Vision |
+| **Clicking Accuracy** | Visual pixel guessing | **Direct UIA `InvokePattern` + `ValuePattern`** (`smart_click` / `set_value`) + Win32 fallback |
+| **Slow-App Reliability** | Synchronous video stream lag | **Event-driven `maxvel_wait_for` + programmatic clipboard & window snapping** |
+| **No-Code Workflow Teaching** | Re-prompt every time | **"Show Me Once" Click Recorder** turns live clicks into **0-token** macros |
+| **Compute Footprint** | Datacenter GPU stream | **~65 MB daemon RAM; 0–400 text tokens/step** |
+
+---
+
+## 3-Click Quick Start (No Coding Required)
 
 1. Install **Node.js 20+** and the **.NET Desktop SDK (8, 9, or 10)**.
-2. Double-click **`SETUP.bat`** *(first time only — installs dependencies and auto-builds `MaxVelocityDaemon.exe` for your `.NET` version)*.
-3. Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`** to open the desktop Command Center!
+2. Double-click **`SETUP.bat`** *(first time only — installs dependencies and compiles `MaxVelocityDaemon.exe` for your `.NET` version)*.
+3. Double-click **`INSTALL_MCP.bat`** *(optional — 1-click installs all 12 MCP tools into LM Studio, Claude Desktop, Cursor, or Windsurf)*.
+4. Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`** to open the desktop Command Center!
 
 ---
 
@@ -24,36 +38,50 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 
 | Tier | Agent / Engine | What It Does | Compute Cost |
 | :--- | :--- | :--- | :--- |
-| **Tier -1** | `ReflexRouter` + `SkillDistiller` | Matches deterministic commands & previously learned workflows (`skills/learned_macros.json`) | **0 LLM tokens** |
-| **Tier 0** | `MaxVelocityDaemon` (UIA + Diff) | Walks native Windows UI Automation tree + sends only `[UNCHANGED]` or compact deltas | **~1–400 text tokens, 0 vision** |
+| **Tier -1** | `ReflexRouter` + `DemoRecorderAgent` | Matches built-ins, Show-Me-Once recordings, & distilled macros | **0 LLM tokens** |
+| **Tier 0** | `MaxVelocityDaemon` (UIA + `InvokePattern`) | Direct OS control patterns + compact UI tree & `[UNCHANGED]` diffs | **~1–400 text tokens, 0 vision** |
 | **Tier 1** | `WinRtOcrWorker` | Built-in `Windows.Media.Ocr` fallback for Electron, PDF, Canvas, or games | **0 GPU VRAM, 0 vision tokens** |
-| **Tier 2** | `VerifierAgent` + ROI SoM | Adaptive `768px` active-window JPEG with Set-of-Mark `[id]` boxes (only when needed) | **~22–49 KB JPEG** |
-
-On top of perception savings, **`OperatorAgent`** streams an ultra-compact **Micro-DSL** (`SAY`, `OVERLAY`, `ACT`, `VISION`, `DONE`) over SSE and dispatches each `ACT` line to Win32 `SendInput` **mid-stream**, cutting output tokens from ~142 tokens/step (JSON schema) down to **21–35 tokens/step**.
+| **Tier 2** | `VerifierAgent` + ROI SoM | Adaptive `768px` active-window JPEG with Set-of-Mark `[id]` boxes (only when needed) | **~27–45 KB JPEG** |
 
 ---
 
 ## See It In Action
 
-### Live Tier -1 Reflex + Neon Click-Through Overlay
-![Live Notepad Demo](docs/images/02-live-notepad-demo.png)
+### 1-Click MCP Installer & 12 Hybrid Tools
+![1-Click MCP Installer](docs/images/06-mcp-one-click-connect.png)
+
+### On-Device Privacy Blackout Shield & Show-Me-Once Recorder
+![Safety and Privacy](docs/images/04-safety-and-macros.png)
 
 ### Screen Inspector (Set-of-Mark + Token Savings Meter)
 ![Screen Inspector](docs/images/03-perception-inspector.png)
 
 ---
 
-## Multi-Agent Architecture
+## The 8 Specialized Agents
 
-1. **`ReflexRouter`** (`agents/reflex_router.mjs`) — Instant Tier -1 matcher for deterministic patterns and learned macros.
-2. **`OperatorAgent`** (`agents/operator_agent.mjs`) — Pinned KV-cache Micro-DSL planner with SSE mid-stream execution.
-3. **`VerifierAgent`** (`agents/verifier_agent.mjs`) — Tracks UI/pixel deltas and escalates perception (`UIA → WinRT OCR → ROI SoM Vision`) only on zero-delta streaks or unlabeled windows.
-4. **`SafetySentinel`** (`agents/safety_sentinel.mjs`) — Synchronous pre-execution guard blocking destructive shell strings, system utilities, and high-impact UI labels (`config/safety_policy.json`).
-5. **`SkillDistiller`** (`agents/skill_distiller.mjs`) — Automatically compiles successful multi-step runs into reusable zero-token macros.
+1. **`ReflexRouter`** (`agents/reflex_router.mjs`) — Tier -1 instant 0-token matcher for deterministic & learned workflows.
+2. **`PrivacyGuardian`** (`agents/privacy_guardian.mjs`) — Syncs on-device window blackout masks & scrubs secrets (`sk-`, `ghp_`, private keys) before LLM calls.
+3. **`SafetySentinel`** (`agents/safety_sentinel.mjs`) — Synchronous pre-execution guard blocking destructive commands, utilities, and high-impact buttons.
+4. **`OperatorAgent`** (`agents/operator_agent.mjs`) — Pinned KV-cache streaming Micro-DSL planner (`ACT invoke`, `ACT set`, `ACT waitfor`, `ACT clip`, etc.).
+5. **`ProgrammaticAgent`** (`agents/programmatic_agent.mjs`) — Fast-path `find_and_click`, `wait_for`, clipboard, and window management.
+6. **`VerifierAgent`** (`agents/verifier_agent.mjs`) — Tracks UI/pixel deltas and escalates perception (`UIA → WinRT OCR → ROI SoM Vision`) only when needed.
+7. **`SkillDistiller`** (`agents/skill_distiller.mjs`) — Automatically compiles successful multi-step runs into reusable zero-token macros.
+8. **`DemoRecorderAgent`** (`agents/demo_recorder_agent.mjs`) — "Show Me Once" click recorder (skips blackout windows & passwords).
 
 ---
 
-## CLI & MCP Usage
+## Universal 12-Tool MCP Server (`v3.0.0`)
+
+Install into **LM Studio, Claude Desktop, Cursor, or Windsurf** via `INSTALL_MCP.bat`, `node ./cli/install_mcp.mjs`, or the **Connect MCP** GUI tab:
+
+- **12 Tools:** `maxvel_perceive`, `maxvel_find_and_click`, `maxvel_act_batch`, `maxvel_wait_for`, `maxvel_read_screen`, `maxvel_clipboard`, `maxvel_windows`, `maxvel_annotate`, `maxvel_run_task`, `maxvel_macros`, `maxvel_privacy_zones`, `maxvel_stop`
+- **4 Resources:** `maxvel://screen/active`, `maxvel://macros`, `maxvel://privacy`, `maxvel://agents`
+- **2 Prompts:** `automate-desktop-task`, `coach-me-on-active-app`
+
+---
+
+## CLI Usage
 
 ```powershell
 # Tier -1 zero-token reflex execution
@@ -64,31 +92,10 @@ node .\cli\maxvel.mjs --task "Inspect the active window" --mode fast --dry-run
 
 # Voice command mode (uses Windows Speech Recognition)
 node .\cli\maxvel.mjs --voice
+
+# 1-click MCP installer CLI
+node .\cli\install_mcp.mjs --client all
 ```
-
-Add to your `mcp.json` (LM Studio / Claude Desktop / Cursor):
-
-```json
-{
-  "mcpServers": {
-    "maximum_velocity": {
-      "command": "node",
-      "args": ["C:\\path\\to\\maximum-velocity\\mcp\\server.mjs"]
-    }
-  }
-}
-```
-
-Exposes: `maxvel_perceive`, `maxvel_act_batch`, `maxvel_annotate`, `maxvel_run_task`, and `maxvel_list_macros`.
-
----
-
-## Safety Controls
-
-- **Double-Esc Kill Switch:** Press `Esc` twice within 500 ms to immediately disarm and halt all actions.
-- **Physical Mouse Override:** Moving your mouse >45 px while armed pauses execution immediately.
-- **Emergency STOP Button (`POST /stop`):** Immediately disarms, clears overlays, and aborts active loops.
-- **SafetySentinel (`config/safety_policy.json`):** Blocks destructive commands (`rm -rf`, `format`, `reg delete`, etc.) unless `--allow-high-risk` is explicitly passed.
 
 ---
 

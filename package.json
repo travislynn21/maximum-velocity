@@ -1,15 +1,17 @@
 {
   "name": "maximum-velocity",
-  "version": "2.0.0",
-  "description": "Ultra-low-compute, multi-agent local AI desktop operator for Windows with native UIA, WinRT OCR, adaptive Set-of-Mark vision, click-through overlays, and LM Studio / Ollama / llama.cpp support.",
+  "version": "3.0.0",
+  "description": "Ultra-low-compute, 8-agent local AI desktop operator & universal 12-tool MCP server for Windows with direct UIA InvokePattern, WinRT OCR, Privacy Blackout Shield, and LM Studio / Ollama / llama.cpp support.",
   "type": "module",
   "bin": {
-    "maxvel": "./cli/maxvel.mjs"
+    "maxvel": "./cli/maxvel.mjs",
+    "maximum-velocity-mcp": "./mcp/server.mjs"
   },
   "scripts": {
     "start": "node ./ui/server_ui.mjs",
     "cli": "node ./cli/maxvel.mjs",
     "mcp": "node ./mcp/server.mjs",
+    "install-mcp": "node ./cli/install_mcp.mjs",
     "test": "node ./tests/run_e2e_suite.mjs"
   },
   "keywords": [
