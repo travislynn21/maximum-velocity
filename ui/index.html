@@ -88,8 +88,8 @@
     <div class="brand-wrap">
       <div class="logo">MV</div>
       <div>
-        <div class="brand">MAXIMUM VELOCITY v3.1</div>
-        <div class="subbrand">9-Agent Live Voice Pilot + Hybrid UIA + Privacy Blackout + 13-Tool MCP Operator</div>
+        <div class="brand">MAXIMUM VELOCITY v4.0</div>
+        <div class="subbrand">9-Agent Neural Whisper Voice Pilot + Floating HUD + Universal OS Controller + 13-Tool MCP</div>
       </div>
     </div>
 
@@ -126,7 +126,7 @@
 
             <div class="banner-box" style="margin-top:4px;border-color:rgba(0,229,255,.35);">
               <div class="row" style="justify-content:space-between;margin-bottom:6px;">
-                <strong style="color:var(--cyan);">Live Voice Pilot (100% Offline Windows Speech + HUD)</strong>
+                <strong style="color:var(--cyan);">Live Voice Pilot (Whisper base.en-q5_1 Neural + NAudio VAD + Floating HUD)</strong>
                 <span id="voice-status-meta" style="font-size:11px;color:var(--muted);">Ready</span>
               </div>
               <div class="row" style="margin-bottom:6px;">
@@ -135,21 +135,28 @@
                   <option value="wake">Wake Word ("Velocity ...")</option>
                   <option value="ptt">Push-to-Talk (Ctrl+Shift+Space / Right Alt)</option>
                 </select>
-                <input id="voice-wake" type="text" value="velocity" style="max-width:120px;" title="Wake word" />
+                <select id="voice-mic-dev" title="Microphone Input Device"></select>
+                <input id="voice-wake" type="text" value="velocity" style="max-width:110px;" title="Wake word" />
                 <select id="voice-tts-name" title="TTS Voice"></select>
-                <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">
-                  <input id="voice-speak" type="checkbox" checked /> Speak Replies
+                <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
+                  <input id="voice-speak" type="checkbox" checked /> Speak
+                </label>
+                <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
+                  <input id="voice-show-hud" type="checkbox" checked /> Desktop Bar
                 </label>
               </div>
+              <div class="bar-bg" style="height:6px;margin:4px 0 8px 0;" title="Live Microphone Audio Level">
+                <div id="mic-level-bar" class="bar-fill" style="width:0%;transition:width .12s linear;"></div>
+              </div>
               <div id="voice-live-line" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--lime);margin-bottom:6px;">
-                Click "Start Live Voice" above and speak: "open calculator", "snap left", "click Edit", "read screen", or "stop".
+                Click "Start Live Voice" above and speak naturally — floating desktop voice bar + Whisper AI will handle anything!
               </div>
               <div class="row" style="margin-bottom:0;">
                 <span style="font-size:11px;color:var(--muted);font-weight:700;">VOICE QUICK TEST:</span>
                 <button class="chip" onclick="sendVoiceUtterance('open calculator')">"open calculator"</button>
-                <button class="chip" onclick="sendVoiceUtterance('open notepad and type Voice Pilot live!')">"notepad + type"</button>
+                <button class="chip" onclick="sendVoiceUtterance('open notepad then snap left')">"notepad + snap left"</button>
                 <button class="chip" onclick="sendVoiceUtterance('click Edit')">"click Edit"</button>
-                <button class="chip" onclick="sendVoiceUtterance('snap left')">"snap left"</button>
+                <button class="chip" onclick="sendVoiceUtterance('search youtube for lofi beats')">"youtube search"</button>
                 <button class="chip" onclick="sendVoiceUtterance('volume up')">"volume up"</button>
                 <button class="chip" onclick="sendVoiceUtterance('read screen')">"read screen"</button>
               </div>
@@ -815,12 +822,33 @@
       }
     }
 
+    let micMeterTimer = null;
+
+    function startMicMeterLoop() {
+      if (micMeterTimer || autoMode) return;
+      micMeterTimer = setInterval(async () => {
+        if (!voiceActive) {
+          clearInterval(micMeterTimer);
+          micMeterTimer = null;
+          document.getElementById("mic-level-bar").style.width = "0%";
+          return;
+        }
+        try {
+          const s = await apiJson("/api/voice/status");
+          const lvl = Math.min(100, Math.max(0, Number(s.audio_level) || 0));
+          document.getElementById("mic-level-bar").style.width = `${lvl}%`;
+          if (!s.listening && voiceActive) applyVoiceUi(s);
+        } catch {}
+      }, 220);
+    }
+
     function applyVoiceUi(v) {
       voiceActive = Boolean(v?.listening);
       const pill = document.getElementById("b-voice");
       const btn = document.getElementById("btn-voice-toggle");
       const meta = document.getElementById("voice-status-meta");
       const sel = document.getElementById("voice-tts-name");
+      const micSel = document.getElementById("voice-mic-dev");
 
       if (sel && Array.isArray(v?.voices) && v.voices.length > 0 && sel.options.length === 0) {
         for (const name of v.voices) {
@@ -832,21 +860,33 @@
         if (v.voice) sel.value = v.voice;
       }
 
+      if (micSel && Array.isArray(v?.input_devices) && micSel.options.length === 0) {
+        for (const dev of v.input_devices) {
+          const opt = document.createElement("option");
+          opt.value = String(dev.index);
+          opt.textContent = `Mic ${dev.index}: ${dev.name}`;
+          micSel.appendChild(opt);
+        }
+        if (v.device_index != null) micSel.value = String(v.device_index);
+      }
+
       if (voiceActive) {
         pill.textContent = `Voice: LIVE (${String(v.mode || "live").toUpperCase()})`;
         pill.className = "pill ok";
         btn.textContent = "Stop Live Voice";
         btn.className = "stop";
+        startMicMeterLoop();
       } else {
         pill.textContent = v?.mic_available === false ? "Voice: NO MIC" : "Voice: OFF";
         pill.className = "pill" + (v?.mic_available === false ? " warn" : "");
         btn.textContent = "Start Live Voice";
         btn.className = "primary";
+        document.getElementById("mic-level-bar").style.width = "0%";
       }
       if (meta) {
-        meta.textContent = v?.mic_error
-          ? `Mic note: ${v.mic_error}`
-          : `${v?.recognizer || "Windows SAPI"} | ${(v?.voices || []).length} TTS voice(s)`;
+        meta.textContent = v?.mic_error || v?.model_error
+          ? `Voice note: ${v.mic_error || v.model_error}`
+          : `${v?.recognizer || "Whisper Neural"} | ${(v?.input_devices || []).length} mic(s) | ${(v?.voices || []).length} TTS`;
       }
     }
 
@@ -860,12 +900,14 @@
               mode: document.getElementById("voice-mode").value,
               wake_word: document.getElementById("voice-wake").value.trim() || "velocity",
               speak_replies: document.getElementById("voice-speak").checked,
+              show_hud: document.getElementById("voice-show-hud").checked,
+              device_index: Number(document.getElementById("voice-mic-dev").value || 0),
               voice: document.getElementById("voice-tts-name").value || "",
               compute_mode: document.getElementById("mode").value
             })
           });
           applyVoiceUi(res);
-          addLog(`Live Voice Pilot started (${res.mode} mode) — speak any command!`, "#00f08c");
+          addLog(`Whisper Live Voice started (${res.mode} mode) — floating bar active!`, "#00f08c");
         } else {
           const res = await apiJson("/api/voice/stop", {
             method: "POST",

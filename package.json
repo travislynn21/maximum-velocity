@@ -1,7 +1,7 @@
 {
   "name": "maximum-velocity",
-  "version": "3.0.0",
-  "description": "Ultra-low-compute, 8-agent local AI desktop operator & universal 12-tool MCP server for Windows with direct UIA InvokePattern, WinRT OCR, Privacy Blackout Shield, and LM Studio / Ollama / llama.cpp support.",
+  "version": "4.0.0",
+  "description": "Ultra-low-compute, 9-agent Neural Whisper speech & local AI universal Windows desktop operator + 13-tool MCP server with direct UIA InvokePattern, WinRT OCR, Privacy Blackout Shield, and LM Studio / Ollama / llama.cpp support.",
   "type": "module",
   "bin": {
     "maxvel": "./cli/maxvel.mjs",

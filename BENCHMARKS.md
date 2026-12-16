@@ -4,24 +4,26 @@ All numbers below were measured directly on live Windows 11 hardware (**12th Gen
 
 ---
 
-## 1. v3.1 End-to-End Suite (`node ./tests/run_e2e_suite.mjs`) — 14/14 Passed
+## 1. v4.0 End-to-End Suite (`node ./tests/run_e2e_suite.mjs`) — 16/16 Passed
 
 | # | Test | Measured Result |
 | :---: | :--- | :--- |
-| **1** | **Daemon Footprint** | **69.87 MB** working set (`MaxVelocityDaemon.exe`, `1920×1080`) |
-| **2** | **Real Notepad UIA + Read-Back** | **37 UIA elements** in **80 ms**, `read_back_ok: true` |
-| **3** | **Tier 1 WinRT OCR (Warm)** | **49 ms**, `17` lines, **0 GPU VRAM** |
-| **4** | **Tier 2 Adaptive ROI SoM Capture** | **39 ms**, `768×425` JPEG, **27,641 bytes** (`~27 KB`) |
+| **1** | **Daemon Footprint** | **71.42 MB** working set (`MaxVelocityDaemon.exe`, `1920×1080`) |
+| **2** | **Real Notepad UIA + Read-Back** | **42 UIA elements** in **96 ms**, `read_back_ok: true` |
+| **3** | **Tier 1 WinRT OCR (Warm)** | **49 ms**, `19` lines, **0 GPU VRAM** |
+| **4** | **Tier 2 Adaptive ROI SoM Capture** | **29 ms**, `768×425` JPEG, **27,249 bytes** (`~26.6 KB`) |
 | **5** | **SafetySentinel Deterministic Blocks** | `3/3` blocked (`rm -rf /`, `format C:`, `reg delete HKLM\Software`) |
-| **6** | **Direct UIA `find_and_click` + `wait_for`** | `smart_click(26)[uia_invoke]` (coordinate-free!), `wait_ms: 1473` |
+| **6** | **Direct UIA `find_and_click` + `wait_for`** | `smart_click(26)[uia_invoke]` (coordinate-free!), `wait_ms: 1706` |
 | **7** | **Live On-Device Privacy Blackout** | `redacted: true`, `elements_exposed: 0` |
 | **8** | **Live Clipboard Round-Trip** | `ok: true`, instant `get`/`set` (`25` chars) |
-| **9** | **Tier -1 Reflex + SkillDistiller** | **9 agents**, **2,200 ms** end-to-end, **0 LLM tokens** |
+| **9** | **Tier -1 Reflex + SkillDistiller** | **9 agents**, **1,759 ms** end-to-end (event-driven `wait_for`), **0 LLM tokens** |
 | **10** | **MCP v3.1 Server** | `13` tools, `4` resources, `2` prompts verified via JSON-RPC |
 | **11** | **1-Click MCP Auto-Installer** | `2` clients installed cleanly with automatic `.bak` backup |
-| **12** | **Web Command Center v3.1** | HTTP `200`, `9` agents, `11` default privacy blackout rules |
-| **13** | **Native Offline Speech + TTS Engine** | `MS-1033-80-DESK`, `2` voices (`Microsoft David` / `Zira`), `listening: true`, `spoke: true` |
-| **14** | **VoicePilotAgent Live Speech-to-Action** | Notepad macro `2,141 ms`, voice `click Edit` **`128 ms`**, voice `read screen` **`36 ms`**, `stop_barge_in: true`, **0 LLM tokens** |
+| **12** | **Web Command Center v4.0** | HTTP `200`, `9` agents, `11` default privacy blackout rules |
+| **13** | **Neural `Whisper.net` STT + `NAudio` Mic** | `ggml-base.en-q5_1.bin`, `1` mic, `2` TTS voices, live neural transcription `"open calculator"` (`2,677 ms` cold) |
+| **14** | **`VoicePilotAgent` Speech-to-Action & Chaining** | Notepad `2,274 ms`, chain `"open notepad then snap left"` **`809 ms`**, voice `click Edit` **`113 ms`**, `read screen` **`41 ms`**, `stop_barge_in: true`, **0 LLM tokens** |
+| **15** | **Dynamic Installed App Indexer** | **`137`** installed Windows/Start Menu apps indexed, `launch_any` `score: 100` |
+| **16** | **Fuzzy UIA/OCR + `type_into` Injection** | `source: uia`, `score: 100`, `read_back_ok: true` |
 
 ---
 

@@ -101,7 +101,20 @@ const SIMPLE_HOTKEY_REFLEXES = {
   "skip song": { id: "reflex-media-next", keys: ["media_next"] },
   "previous track": { id: "reflex-media-prev", keys: ["media_prev"] },
   "take screenshot": { id: "reflex-screenshot", keys: ["win", "shift", "s"] },
-  screenshot: { id: "reflex-screenshot", keys: ["win", "shift", "s"] }
+  screenshot: { id: "reflex-screenshot", keys: ["win", "shift", "s"] },
+  "go back": { id: "reflex-back", keys: ["alt", "left"] },
+  back: { id: "reflex-back", keys: ["alt", "left"] },
+  "go forward": { id: "reflex-forward", keys: ["alt", "right"] },
+  forward: { id: "reflex-forward", keys: ["alt", "right"] },
+  "address bar": { id: "reflex-address-bar", keys: ["ctrl", "l"] },
+  "new window": { id: "reflex-new-window", keys: ["ctrl", "n"] },
+  incognito: { id: "reflex-incognito", keys: ["ctrl", "shift", "n"] },
+  "full screen": { id: "reflex-fullscreen", keys: ["f11"] },
+  "bookmark this": { id: "reflex-bookmark", keys: ["ctrl", "d"] },
+  "open history": { id: "reflex-history", keys: ["ctrl", "h"] },
+  "open browser downloads": { id: "reflex-browser-downloads", keys: ["ctrl", "j"] },
+  "clipboard history": { id: "reflex-clip-history", keys: ["win", "v"] },
+  emoji: { id: "reflex-emoji", keys: ["win", "period"] }
 };
 
 export class ReflexRouter {
@@ -136,6 +149,12 @@ export class ReflexRouter {
     if (lower === "read clipboard" || lower === "what is in my clipboard" || lower === "whats in my clipboard" || lower === "what's in my clipboard") {
       return { matched: true, source: "voice_programmatic", macroId: "reflex-read-clipboard", programmatic: { op: "read_clipboard" } };
     }
+    if (/^(?:summarize(?:\s+this|\s+the\s+screen|\s+the\s+page)?|explain\s+this|what\s+does\s+this\s+say)$/.test(lower)) {
+      return { matched: true, source: "voice_programmatic", macroId: "reflex-ask-screen", programmatic: { op: "ask_screen", question: raw } };
+    }
+    if (lower === "split screen") {
+      return { matched: true, source: "voice_programmatic", macroId: "reflex-split-screen", programmatic: { op: "window", action: "snap_left", title_contains: "" } };
+    }
 
     const notepadType = raw.match(/^(?:open|launch|start)\s+notepad(?:\.exe)?\s+(?:and\s+)?type\s+["']?(.+?)["']?$/i);
     if (notepadType) {
@@ -145,22 +164,68 @@ export class ReflexRouter {
         macroId: "reflex-notepad-type",
         steps: [
           { op: "launch_app", app: "notepad.exe" },
-          { op: "wait", ms: 1300 },
+          { op: "wait_for", title_contains: "Notepad", text: "Edit", ms: 6000 },
           { op: "focus_window", title_contains: "Notepad" },
+          { op: "wait", ms: 150 },
           { op: "hotkey", keys: ["ctrl", "n"] },
-          { op: "wait", ms: 300 },
+          { op: "wait", ms: 350 },
           { op: "type", text: notepadType[1] }
         ]
       };
     }
 
+    const dblClickMatch = raw.match(/^(?:double\s+click)\s+(?:on\s+)?(?:the\s+)?["']?(.+?)["']?$/i);
+    if (dblClickMatch && dblClickMatch[1].trim() && !/\s+(?:then|and)\s+/i.test(raw)) {
+      return {
+        matched: true,
+        source: "voice_programmatic",
+        macroId: "reflex-dblclick",
+        programmatic: { op: "find_and_click", query: dblClickMatch[1].trim(), doubleClick: true }
+      };
+    }
+
+    const rClickMatch = raw.match(/^(?:right\s+click)\s+(?:on\s+)?(?:the\s+)?["']?(.+?)["']?$/i);
+    if (rClickMatch && rClickMatch[1].trim() && !/\s+(?:then|and)\s+/i.test(raw)) {
+      return {
+        matched: true,
+        source: "voice_programmatic",
+        macroId: "reflex-rclick",
+        programmatic: { op: "find_and_click", query: rClickMatch[1].trim(), button: "right" }
+      };
+    }
+
+    const hoverMatch = raw.match(/^(?:hover(?:\s+over)?|point\s+at)\s+(?:the\s+)?["']?(.+?)["']?$/i);
+    if (hoverMatch && hoverMatch[1].trim() && !/\s+(?:then|and)\s+/i.test(raw)) {
+      return {
+        matched: true,
+        source: "voice_programmatic",
+        macroId: "reflex-hover",
+        programmatic: { op: "find_and_click", query: hoverMatch[1].trim(), hover: true }
+      };
+    }
+
     const clickMatch = raw.match(/^(?:click|tap|press button|select)\s+(?:on\s+)?(?:the\s+)?["']?(.+?)["']?$/i);
-    if (clickMatch && clickMatch[1].trim()) {
+    if (clickMatch && clickMatch[1].trim() && !/\s+(?:then|and)\s+/i.test(raw)) {
       return {
         matched: true,
         source: "voice_programmatic",
         macroId: "reflex-click",
         programmatic: { op: "find_and_click", query: clickMatch[1].trim() }
+      };
+    }
+
+    const typeIntoMatch = raw.match(/^(?:type|enter|write)\s+["']?(.+?)["']?\s+(?:in|into)\s+(?:the\s+)?["']?(.+?)["']?$/i);
+    if (typeIntoMatch && !/\s+then\s+/i.test(raw)) {
+      return {
+        matched: true,
+        source: "voice_programmatic",
+        macroId: "reflex-type-into",
+        programmatic: {
+          op: "type_into",
+          text: typeIntoMatch[1].trim(),
+          query: typeIntoMatch[2].trim(),
+          submit: /\b(?:search|address|url|prompt)\b/i.test(typeIntoMatch[2])
+        }
       };
     }
 
@@ -279,7 +344,16 @@ export class ReflexRouter {
       return { matched: true, source: "deterministic_reflex", macroId: "reflex-volume-down", steps: [{ op: "hotkey", keys: ["volume_down"] }, { op: "hotkey", keys: ["volume_down"] }] };
     }
 
-    const searchMatch = raw.match(/^(?:google|search(?:\s+the\s+web)?\s+for)\s+(.+)$/i);
+    const ytMatch = raw.match(/^(?:search\s+youtube\s+for|youtube\s+search|play\s+(.+?)\s+on\s+youtube)\s*(.*)$/i);
+    if (ytMatch) {
+      const q = (ytMatch[1] || ytMatch[2] || "").trim();
+      if (q) {
+        const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+        return { matched: true, source: "deterministic_reflex", macroId: "reflex-youtube-search", steps: [{ op: "launch_app", app: url }] };
+      }
+    }
+
+    const searchMatch = raw.match(/^(?:google|search(?:\s+the\s+web)?\s+for|look\s+up)\s+(.+)$/i);
     if (searchMatch && searchMatch[1].trim()) {
       const url = `https://www.google.com/search?q=${encodeURIComponent(searchMatch[1].trim())}`;
       return { matched: true, source: "deterministic_reflex", macroId: "reflex-web-search", steps: [{ op: "launch_app", app: url }] };
@@ -302,13 +376,22 @@ export class ReflexRouter {
 
     const launchOnly = lower.match(/^(?:open|launch|start)\s+(.+)$/);
     if (launchOnly) {
-      const appSpec = BUILTIN_APP_MAP[launchOnly[1].trim()];
+      const appQuery = launchOnly[1].trim();
+      const appSpec = BUILTIN_APP_MAP[appQuery];
       if (appSpec) {
         return {
           matched: true,
           source: "deterministic_reflex",
-          macroId: `reflex-launch-${launchOnly[1].trim().replace(/\s+/g, "-")}`,
+          macroId: `reflex-launch-${appQuery.replace(/\s+/g, "-")}`,
           steps: [{ op: "launch_app", app: appSpec.app, args: appSpec.args || "" }]
+        };
+      }
+      if (!/\s+(?:then|and)\s+/i.test(raw)) {
+        return {
+          matched: true,
+          source: "voice_programmatic",
+          macroId: "reflex-launch-any",
+          programmatic: { op: "launch_any", query: appQuery }
         };
       }
     }

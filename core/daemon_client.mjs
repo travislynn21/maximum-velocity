@@ -108,7 +108,7 @@ export const daemon = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, title_contains: titleContains })
     }),
-  findAndClick: ({ query, button = "left", invokeFirst = true, ocrFallback = true, allowHighRisk = false }) =>
+  findAndClick: ({ query, button = "left", invokeFirst = true, ocrFallback = true, allowHighRisk = false, doubleClick = false, hover = false }) =>
     request("/find_and_click", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -117,8 +117,24 @@ export const daemon = {
         button,
         invoke_first: invokeFirst,
         ocr_fallback: ocrFallback,
-        allow_high_risk: allowHighRisk
+        allow_high_risk: allowHighRisk,
+        double_click: doubleClick,
+        hover
       })
+    }),
+  listApps: (q = "", refresh = false) =>
+    request(`/apps?q=${encodeURIComponent(q)}&refresh=${refresh}`),
+  launchAny: (query) =>
+    request("/launch_any", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query })
+    }),
+  typeInto: ({ query, text = "", submit = false, allowHighRisk = false }) =>
+    request("/type_into", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, text, submit, allow_high_risk: allowHighRisk })
     }),
   waitFor: ({ windowContains = "", textContains = "", timeoutMs = 6000, pollMs = 250 }) =>
     request(
@@ -176,5 +192,17 @@ export const daemon = {
       headers: { "Content-Type": "application/json" },
       body: "{}"
     }),
+  voiceHud: ({ visible, state, text } = {}) =>
+    request("/voice/hud", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visible, state, text })
+    }),
+  voiceTestTranscribe: (text) =>
+    request("/voice/test_transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    }, 30000),
   shutdown: () => request("/shutdown", { method: "POST" })
 };

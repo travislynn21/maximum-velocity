@@ -10,7 +10,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Speech.Recognition;
+using System.Speech.AudioFormat;
 using System.Speech.Synthesis;
 using System.Text;
 using System.Text.Json;
@@ -20,6 +20,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
+using NAudio.Wave;
+using Whisper.net;
 
 namespace MaxVelocityDaemon;
 
@@ -488,6 +490,21 @@ internal sealed class FindClickRequest
     [JsonPropertyName("invoke_first")] public bool InvokeFirst { get; set; } = true;
     [JsonPropertyName("ocr_fallback")] public bool OcrFallback { get; set; } = true;
     [JsonPropertyName("allow_high_risk")] public bool AllowHighRisk { get; set; }
+    [JsonPropertyName("double_click")] public bool DoubleClick { get; set; }
+    [JsonPropertyName("hover")] public bool Hover { get; set; }
+}
+
+internal sealed class TypeIntoRequest
+{
+    [JsonPropertyName("query")] public string Query { get; set; } = "";
+    [JsonPropertyName("text")] public string Text { get; set; } = "";
+    [JsonPropertyName("submit")] public bool Submit { get; set; }
+    [JsonPropertyName("allow_high_risk")] public bool AllowHighRisk { get; set; }
+}
+
+internal sealed class LaunchAnyRequest
+{
+    [JsonPropertyName("query")] public string Query { get; set; } = "";
 }
 
 internal sealed class WaitForRequest
@@ -505,7 +522,8 @@ internal sealed class VoiceStartRequest
     [JsonPropertyName("speak_replies")] public bool? SpeakReplies { get; set; }
     [JsonPropertyName("voice")] public string? Voice { get; set; }
     [JsonPropertyName("rate")] public int? Rate { get; set; }
-    [JsonPropertyName("confidence_threshold")] public double? ConfidenceThreshold { get; set; }
+    [JsonPropertyName("device_index")] public int? DeviceIndex { get; set; }
+    [JsonPropertyName("show_hud")] public bool? ShowHud { get; set; }
 }
 
 internal sealed class VoiceSpeakRequest
@@ -522,6 +540,18 @@ internal sealed class VoiceInjectRequest
     [JsonPropertyName("confidence")] public double Confidence { get; set; } = 0.99;
 }
 
+internal sealed class VoiceHudRequest
+{
+    [JsonPropertyName("visible")] public bool? Visible { get; set; }
+    [JsonPropertyName("state")] public string? State { get; set; }
+    [JsonPropertyName("text")] public string? Text { get; set; }
+}
+
+internal sealed class VoiceTestTranscribeRequest
+{
+    [JsonPropertyName("text")] public string? Text { get; set; }
+}
+
 internal sealed class VoiceEventItem
 {
     public long Seq { get; set; }
@@ -529,69 +559,233 @@ internal sealed class VoiceEventItem
     public string Text { get; set; } = "";
     public double Confidence { get; set; }
     public string Grammar { get; set; } = "";
+    public long TranscribeMs { get; set; }
     public long Ts { get; set; }
 }
 
-internal sealed class VoiceEngine : IDisposable
+internal sealed class VoiceHudForm : Form
 {
-    private static readonly string[] CommandPhrases = new[]
-    {
-        "stop", "abort", "cancel", "freeze", "emergency stop", "stop listening",
-        "open notepad", "open calculator", "open paint", "open chrome", "open edge",
-        "open explorer", "open file explorer", "open terminal", "open powershell",
-        "open settings", "open task manager", "open downloads", "open documents", "open desktop",
-        "snap left", "snap right", "maximize", "minimize", "restore", "close window",
-        "close tab", "new tab", "reopen tab", "next tab", "previous tab",
-        "switch window", "show desktop",
-        "copy", "paste", "cut", "undo", "redo", "select all", "save", "save as", "refresh", "reload",
-        "scroll down", "scroll up", "scroll down fast", "scroll up fast",
-        "page down", "page up", "top of page", "bottom of page",
-        "zoom in", "zoom out", "reset zoom",
-        "volume up", "volume down", "mute", "unmute",
-        "play", "pause", "play pause", "next track", "previous track", "skip song",
-        "press enter", "hit enter", "press escape", "press backspace", "press tab", "delete line",
-        "read screen", "read clipboard", "what is on my screen", "what is in my clipboard",
-        "take screenshot", "screenshot",
-        "open notepad and type hello", "open notepad and type hello from maximum velocity"
-    };
+    private readonly Func<int> _getLevel;
+    private readonly Func<bool> _isListening;
+    private readonly Action _onToggleMic;
+    private readonly Action _onStop;
+    private readonly System.Windows.Forms.Timer _animTimer;
 
+    private string _state = "paused";
+    private string _text = "Voice Pilot ready";
+    private bool _dragging = false;
+    private Point _dragStart;
+    private Point _formStart;
+
+    private static readonly Rectangle MicBtnRect = new(406, 10, 68, 32);
+    private static readonly Rectangle StopBtnRect = new(482, 10, 68, 32);
+
+    public VoiceHudForm(Func<int> getLevel, Func<bool> isListening, Action onToggleMic, Action onStop)
+    {
+        _getLevel = getLevel;
+        _isListening = isListening;
+        _onToggleMic = onToggleMic;
+        _onStop = onStop;
+
+        FormBorderStyle = FormBorderStyle.None;
+        TopMost = true;
+        ShowInTaskbar = false;
+        DoubleBuffered = true;
+        BackColor = Color.FromArgb(9, 14, 25);
+        Width = 560;
+        Height = 52;
+        StartPosition = FormStartPosition.Manual;
+
+        var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
+        Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + 12);
+
+        _animTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        _animTimer.Tick += (_, _) => { if (Visible) Invalidate(); };
+        _animTimer.Start();
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= Native.WS_EX_TOPMOST | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW;
+            return cp;
+        }
+    }
+
+    public void UpdateHud(string state, string text, bool? visible = null)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) { BeginInvoke(() => UpdateHud(state, text, visible)); return; }
+        if (!string.IsNullOrWhiteSpace(state)) _state = state.Trim().ToLowerInvariant();
+        if (text != null) _text = text;
+        if (visible == true && !Visible) Show();
+        else if (visible == false && Visible) Hide();
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        if (MicBtnRect.Contains(e.Location)) { Task.Run(_onToggleMic); return; }
+        if (StopBtnRect.Contains(e.Location)) { Task.Run(_onStop); return; }
+        _dragging = true;
+        _dragStart = Cursor.Position;
+        _formStart = Location;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_dragging)
+        {
+            var cur = Cursor.Position;
+            Location = new Point(_formStart.X + (cur.X - _dragStart.X), _formStart.Y + (cur.Y - _dragStart.Y));
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _dragging = false;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.None;
+        g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
+
+        Color accent = _state switch
+        {
+            "hearing" or "done" => Color.FromArgb(0, 240, 140),
+            "transcribing" => Color.FromArgb(255, 166, 32),
+            "speaking" => Color.FromArgb(190, 110, 255),
+            "stopped" or "error" => Color.FromArgb(255, 70, 85),
+            "paused" => Color.FromArgb(120, 140, 170),
+            _ => Color.FromArgb(0, 229, 255)
+        };
+
+        using var borderPen = new Pen(accent, 2f);
+        g.DrawRectangle(borderPen, 1, 1, Width - 3, Height - 3);
+
+        // 12-bar live mic level visualizer
+        int level = _getLevel();
+        for (int i = 0; i < 12; i++)
+        {
+            int threshold = (i + 1) * 8;
+            bool active = level >= threshold;
+            int barH = Math.Clamp(6 + (active ? (i * 2 + 4) : 2), 4, 30);
+            int bx = 12 + i * 7;
+            int by = (Height - barH) / 2;
+            using var br = new SolidBrush(active ? accent : Color.FromArgb(30, 42, 66));
+            g.FillRectangle(br, bx, by, 5, barH);
+        }
+
+        using var badgeFont = new Font("Consolas", 8.5f, FontStyle.Bold);
+        using var textFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        using var accentBrush = new SolidBrush(accent);
+        using var textBrush = new SolidBrush(Color.FromArgb(236, 244, 255));
+
+        g.DrawString(_state.ToUpperInvariant(), badgeFont, accentBrush, 102, 7);
+        string line = string.IsNullOrWhiteSpace(_text) ? "Speak any command..." : _text;
+        if (line.Length > 42) line = line[..39] + "...";
+        g.DrawString(line, textFont, textBrush, 102, 23);
+
+        bool listening = _isListening();
+        using var micBg = new SolidBrush(listening ? Color.FromArgb(0, 180, 110) : Color.FromArgb(30, 50, 80));
+        using var stopBg = new SolidBrush(Color.FromArgb(215, 45, 65));
+        using var whiteBr = new SolidBrush(Color.White);
+        using var btnFont = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+        var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+
+        g.FillRectangle(micBg, MicBtnRect);
+        g.DrawString(listening ? "MIC ON" : "MIC", btnFont, whiteBr, MicBtnRect, sf);
+
+        g.FillRectangle(stopBg, StopBtnRect);
+        g.DrawString("STOP", btnFont, whiteBr, StopBtnRect, sf);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _animTimer.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
+internal sealed class WhisperVoiceEngine : IDisposable
+{
     private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "stop", "abort", "cancel", "freeze", "emergency stop"
     };
 
+    private static readonly HashSet<string> AllowedSingleWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "stop", "abort", "cancel", "freeze", "copy", "paste", "cut", "undo", "redo", "save",
+        "mute", "unmute", "play", "pause", "refresh", "reload", "maximize", "minimize", "restore",
+        "screenshot", "louder", "quieter", "emoji"
+    };
+
+    private static readonly HashSet<string> NoiseFillers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "blank_audio", "silence", "music", "applause", "laughter", "thank you", "thanks for watching",
+        "thanks for watching!", "you", "the", "uh", "um", "hmm", "huh", "oh", "ah", "so", "and",
+        "bye", "bye.", "okay", "ok", "has", "a", "i", "it", "is", "what", "why"
+    };
+
     private readonly object _lock = new();
-    private readonly Action<string, string, int> _hud;
+    private readonly SemaphoreSlim _sttGate = new(1, 1);
+    private readonly Action<string, string, bool?> _hud;
     private readonly Action<string> _onEmergencyStop;
     private readonly List<VoiceEventItem> _events = new();
     private TaskCompletionSource<bool> _waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private SpeechRecognitionEngine? _rec;
-    private Grammar? _screenGrammar;
+    private WhisperFactory? _factory;
+    private WhisperProcessor? _processor;
+    private NAudio.Wave.WaveIn? _waveIn;
     private readonly SpeechSynthesizer _synth = new();
+
+    private string _modelPath = "";
+    private bool _modelLoaded = false;
+    private string _modelError = "";
 
     private long _seq = 0;
     private bool _listening = false;
-    private bool _micAvailable = true;
+    private bool _micAvailable = NAudio.Wave.WaveIn.DeviceCount > 0;
     private string _micError = "";
+    private int _deviceIndex = 0;
     private string _mode = "live"; // "live" | "wake" | "ptt"
     private string _wakeWord = "velocity";
     private bool _speakReplies = true;
+    private bool _showHud = true;
     private string _voiceName = "";
     private int _rate = 1;
-    private double _confidenceThreshold = 0.42;
-    private string _recognizerName = "";
     private List<string> _availableVoices = new();
 
+    private volatile int _audioLevel = 0;
     private volatile bool _isSpeaking = false;
     private long _muteUntilTick = 0;
     private volatile bool _pttHeld = false;
     private long _pttReleasedTick = 0;
 
-    public VoiceEngine(Action<string, string, int> hud, Action<string> onEmergencyStop)
+    private readonly Queue<byte[]> _preRoll = new();
+    private readonly MemoryStream _uttStream = new();
+    private bool _inSpeech = false;
+    private double _noiseFloor = 0.008;
+    private long _lastSpeechTick = 0;
+    private long _speechStartTick = 0;
+
+    public WhisperVoiceEngine(Action<string, string, bool?> hud, Action<string> onEmergencyStop)
     {
         _hud = hud;
         _onEmergencyStop = onEmergencyStop;
+        _modelPath = ResolveModelPath();
 
         try
         {
@@ -605,7 +799,8 @@ internal sealed class VoiceEngine : IDisposable
             _synth.SpeakCompleted += (_, _) =>
             {
                 _isSpeaking = false;
-                _muteUntilTick = Environment.TickCount64 + 400;
+                _muteUntilTick = Environment.TickCount64 + 450;
+                if (_listening && _showHud) _hud("listening", $"Listening ({_mode})...", true);
             };
         }
         catch (Exception ex)
@@ -615,173 +810,99 @@ internal sealed class VoiceEngine : IDisposable
         }
     }
 
+    public int AudioLevel => _audioLevel;
+    public bool IsListening => _listening;
+
+    private static string ResolveModelPath()
+    {
+        string c1 = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "models", "ggml-base.en-q5_1.bin"));
+        if (File.Exists(c1)) return c1;
+        string c2 = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "models", "ggml-base.en-q5_1.bin"));
+        if (File.Exists(c2)) return c2;
+        return c1;
+    }
+
+    public static List<object> GetInputDevices()
+    {
+        var list = new List<object>();
+        int count = NAudio.Wave.WaveIn.DeviceCount;
+        for (int i = 0; i < count; i++)
+        {
+            try
+            {
+                var caps = NAudio.Wave.WaveIn.GetCapabilities(i);
+                list.Add(new { index = i, name = caps.ProductName, channels = caps.Channels });
+            }
+            catch { }
+        }
+        return list;
+    }
+
     public void UpdatePttState(bool held)
     {
-        if (held)
+        if (held) _pttHeld = true;
+        else if (_pttHeld) { _pttHeld = false; _pttReleasedTick = Environment.TickCount64; }
+    }
+
+    private void EnsureWhisperLoaded()
+    {
+        if (_processor != null) return;
+        lock (_lock)
         {
-            _pttHeld = true;
-        }
-        else if (_pttHeld)
-        {
-            _pttHeld = false;
-            _pttReleasedTick = Environment.TickCount64;
+            if (_processor != null) return;
+            _modelPath = ResolveModelPath();
+            if (!File.Exists(_modelPath))
+            {
+                _modelLoaded = false;
+                _modelError = $"Whisper model not found at {_modelPath}. Run scripts/setup.ps1.";
+                throw new FileNotFoundException(_modelError);
+            }
+            _factory = WhisperFactory.FromPath(_modelPath);
+            int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
+            _processor = _factory.CreateBuilder()
+                .WithLanguage("en")
+                .WithThreads(threads)
+                .WithNoContext()
+                .WithSingleSegment()
+                .WithPrompt("Open chrome, open calculator, open notepad, click, scroll down, snap left, snap right, copy, paste, undo, volume up, volume down, mute, read screen, search youtube, stop, Velocity.")
+                .Build();
+            _modelLoaded = true;
+            _modelError = "";
         }
     }
 
     public object GetStatus()
     {
+        var devices = GetInputDevices();
+        _micAvailable = devices.Count > 0;
         lock (_lock)
         {
             return new
             {
                 ok = true,
+                engine = "whisper.net",
+                model = File.Exists(_modelPath) ? Path.GetFileName(_modelPath) : "missing",
+                model_ready = _modelLoaded || File.Exists(_modelPath),
+                model_error = _modelError,
                 listening = _listening,
                 mic_available = _micAvailable,
                 mic_error = _micError,
+                device_index = _deviceIndex,
+                input_devices = devices,
+                audio_level = _audioLevel,
                 mode = _mode,
                 wake_word = _wakeWord,
                 speak_replies = _speakReplies,
+                show_hud = _showHud,
                 voice = _voiceName,
                 rate = _rate,
-                confidence_threshold = _confidenceThreshold,
-                recognizer = _recognizerName,
+                recognizer = "Whisper base.en-q5_1 (Neural Offline)",
                 voices = _availableVoices,
                 speaking = _isSpeaking,
                 ptt_held = _pttHeld,
                 last_seq = _seq
             };
         }
-    }
-
-    private void EnsureRecognizerInitializedLocked()
-    {
-        if (_rec != null) return;
-
-        var recognizers = SpeechRecognitionEngine.InstalledRecognizers();
-        var info = recognizers.FirstOrDefault(r => r.Culture.Name.Equals("en-US", StringComparison.OrdinalIgnoreCase))
-            ?? recognizers.FirstOrDefault();
-
-        _rec = info != null ? new SpeechRecognitionEngine(info) : new SpeechRecognitionEngine();
-        _recognizerName = _rec.RecognizerInfo?.Name ?? "Default";
-
-        try
-        {
-            _rec.SetInputToDefaultAudioDevice();
-            _micAvailable = true;
-            _micError = "";
-        }
-        catch (Exception ex)
-        {
-            _micAvailable = false;
-            _micError = ex.Message;
-            throw;
-        }
-
-        var choices = new Choices(CommandPhrases);
-        var gb = new GrammarBuilder(choices);
-        var cmdGrammar = new Grammar(gb) { Name = "reflex_commands", Weight = 1.0f };
-
-        var dictGrammar = new DictationGrammar { Name = "dictation", Weight = 0.55f };
-
-        _rec.LoadGrammar(cmdGrammar);
-        _rec.LoadGrammar(dictGrammar);
-        _rec.BabbleTimeout = TimeSpan.FromSeconds(1.2);
-        _rec.InitialSilenceTimeout = TimeSpan.Zero;
-        _rec.EndSilenceTimeout = TimeSpan.FromMilliseconds(320);
-        _rec.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(450);
-
-        _rec.SpeechHypothesized += (_, e) =>
-        {
-            string txt = (e.Result?.Text ?? "").Trim();
-            if (string.IsNullOrEmpty(txt)) return;
-            if (!ShouldAcceptInput(txt, e.Result?.Confidence ?? 0f, isFinal: false)) return;
-            _hud($"MIC: \"{txt}\"", "cyan", 1800);
-            EnqueueEvent("hypothesis", txt, Math.Round(e.Result?.Confidence ?? 0f, 3), e.Result?.Grammar?.Name ?? "");
-        };
-
-        _rec.SpeechRecognized += (_, e) =>
-        {
-            string txt = (e.Result?.Text ?? "").Trim();
-            float conf = e.Result?.Confidence ?? 0f;
-            if (string.IsNullOrEmpty(txt)) return;
-            if (!ShouldAcceptInput(txt, conf, isFinal: true)) return;
-
-            string? cleaned = ApplyModeAndWakeFilter(txt);
-            if (cleaned == null) return;
-
-            if (StopWords.Contains(cleaned))
-            {
-                _onEmergencyStop("voice_stop");
-                StopSpeaking();
-            }
-
-            _hud($"HEARD: \"{cleaned}\"", "lime", 2000);
-            EnqueueEvent("final", cleaned, Math.Round(conf, 3), e.Result?.Grammar?.Name ?? "");
-        };
-    }
-
-    private bool ShouldAcceptInput(string txt, float conf, bool isFinal)
-    {
-        long now = Environment.TickCount64;
-        bool isStopWord = StopWords.Contains(txt.Trim());
-
-        if (_isSpeaking || now < _muteUntilTick)
-        {
-            if (isFinal && isStopWord && conf >= 0.72f) return true;
-            return false;
-        }
-
-        string mode;
-        double thresh;
-        lock (_lock)
-        {
-            if (!_listening) return false;
-            mode = _mode;
-            thresh = _confidenceThreshold;
-        }
-
-        if (mode == "ptt" && !isStopWord)
-        {
-            bool inWindow = _pttHeld || (now - _pttReleasedTick) <= 1200;
-            if (!inWindow) return false;
-        }
-
-        if (isFinal && conf < thresh && !isStopWord) return false;
-        return true;
-    }
-
-    private string? ApplyModeAndWakeFilter(string raw)
-    {
-        string txt = raw.Trim();
-        if (StopWords.Contains(txt)) return txt;
-
-        string mode;
-        string wake;
-        lock (_lock)
-        {
-            mode = _mode;
-            wake = _wakeWord;
-        }
-
-        if (mode != "wake") return txt;
-
-        string lower = txt.ToLowerInvariant();
-        string[] prefixes = new[]
-        {
-            $"hey {wake} ",
-            $"okay {wake} ",
-            $"{wake} ",
-            $"{wake}, "
-        };
-        foreach (string p in prefixes)
-        {
-            if (lower.StartsWith(p, StringComparison.Ordinal))
-            {
-                string rest = txt[p.Length..].Trim();
-                return string.IsNullOrEmpty(rest) ? null : rest;
-            }
-        }
-        return null;
     }
 
     public object StartListening(VoiceStartRequest req)
@@ -797,32 +918,44 @@ internal sealed class VoiceEngine : IDisposable
                 _wakeWord = req.WakeWord.Trim().ToLowerInvariant();
             if (req.SpeakReplies.HasValue)
                 _speakReplies = req.SpeakReplies.Value;
+            if (req.ShowHud.HasValue)
+                _showHud = req.ShowHud.Value;
             if (!string.IsNullOrWhiteSpace(req.Voice))
                 _voiceName = req.Voice.Trim();
             if (req.Rate.HasValue)
                 _rate = Math.Clamp(req.Rate.Value, -5, 5);
-            if (req.ConfidenceThreshold.HasValue)
-                _confidenceThreshold = Math.Clamp(req.ConfidenceThreshold.Value, 0.1, 0.95);
-
-            try
+            if (req.DeviceIndex.HasValue && req.DeviceIndex.Value >= 0 && req.DeviceIndex.Value < NAudio.Wave.WaveIn.DeviceCount)
             {
-                EnsureRecognizerInitializedLocked();
-                if (!_listening)
-                {
-                    _rec!.RecognizeAsync(RecognizeMode.Multiple);
-                    _listening = true;
-                }
-            }
-            catch (Exception ex)
-            {
-                _micAvailable = false;
-                _micError = ex.Message;
-                _listening = false;
-                return GetStatus();
+                if (_listening && _deviceIndex != req.DeviceIndex.Value) StopAudioCaptureLocked();
+                _deviceIndex = req.DeviceIndex.Value;
             }
         }
-        _hud($"VOICE PILOT LIVE ({_mode.ToUpperInvariant()}) — SPEAK A COMMAND", "cyan", 2500);
-        EnqueueEvent("status", $"listening:{_mode}", 1.0, "system");
+
+        try
+        {
+            EnsureWhisperLoaded();
+            lock (_lock)
+            {
+                StartAudioCaptureLocked();
+                _listening = true;
+                _micAvailable = true;
+                _micError = "";
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (_lock)
+            {
+                _micAvailable = NAudio.Wave.WaveIn.DeviceCount > 0;
+                _micError = ex.Message;
+                _listening = false;
+            }
+            return GetStatus();
+        }
+
+        if (_showHud)
+            _hud("listening", $"Whisper LIVE ({_mode}) — Speak any command", true);
+        EnqueueEvent("status", $"listening:{_mode}", 1.0, "whisper", 0);
         return GetStatus();
     }
 
@@ -830,58 +963,309 @@ internal sealed class VoiceEngine : IDisposable
     {
         lock (_lock)
         {
-            if (_listening && _rec != null)
-            {
-                try { _rec.RecognizeAsyncCancel(); } catch { }
-            }
+            StopAudioCaptureLocked();
             _listening = false;
+            _audioLevel = 0;
         }
         StopSpeaking();
-        _hud("VOICE PILOT PAUSED", "amber", 1500);
-        EnqueueEvent("status", "stopped", 1.0, "system");
+        _hud("paused", "Voice Pilot paused", false);
+        EnqueueEvent("status", "stopped", 1.0, "system", 0);
         return GetStatus();
+    }
+
+    private void StartAudioCaptureLocked()
+    {
+        if (_waveIn != null) return;
+        if (NAudio.Wave.WaveIn.DeviceCount <= 0)
+            throw new InvalidOperationException("No Windows audio capture device (microphone) found.");
+
+        _preRoll.Clear();
+        _uttStream.SetLength(0);
+        _inSpeech = false;
+        _noiseFloor = 0.008;
+
+        _waveIn = new NAudio.Wave.WaveIn
+        {
+            DeviceNumber = Math.Clamp(_deviceIndex, 0, NAudio.Wave.WaveIn.DeviceCount - 1),
+            WaveFormat = new WaveFormat(16000, 16, 1),
+            BufferMilliseconds = 50
+        };
+        _waveIn.DataAvailable += OnAudioData;
+        _waveIn.RecordingStopped += (_, ev) =>
+        {
+            if (ev.Exception != null) _micError = ev.Exception.Message;
+        };
+        _waveIn.StartRecording();
+    }
+
+    private void StopAudioCaptureLocked()
+    {
+        if (_waveIn != null)
+        {
+            try { _waveIn.StopRecording(); } catch { }
+            try { _waveIn.Dispose(); } catch { }
+            _waveIn = null;
+        }
+        _preRoll.Clear();
+        _uttStream.SetLength(0);
+        _inSpeech = false;
+    }
+
+    private void OnAudioData(object? sender, WaveInEventArgs e)
+    {
+        if (e.BytesRecorded <= 1) return;
+
+        double sumSq = 0;
+        int samples = e.BytesRecorded / 2;
+        for (int i = 0; i < samples; i++)
+        {
+            short s = BitConverter.ToInt16(e.Buffer, i * 2);
+            double norm = s / 32768.0;
+            sumSq += norm * norm;
+        }
+        double rms = Math.Sqrt(sumSq / Math.Max(1, samples));
+        int level = (int)Math.Clamp(rms * 380.0, 0, 100);
+        _audioLevel = (int)(_audioLevel * 0.45 + level * 0.55);
+
+        long now = Environment.TickCount64;
+        if (!_listening || _isSpeaking || now < _muteUntilTick)
+        {
+            _inSpeech = false;
+            _uttStream.SetLength(0);
+            _preRoll.Clear();
+            return;
+        }
+
+        byte[] chunk = new byte[e.BytesRecorded];
+        Buffer.BlockCopy(e.Buffer, 0, chunk, 0, e.BytesRecorded);
+
+        if (_mode == "ptt")
+        {
+            bool activePtt = _pttHeld || (now - _pttReleasedTick) <= 250;
+            if (activePtt)
+            {
+                if (!_inSpeech)
+                {
+                    _inSpeech = true;
+                    _speechStartTick = now;
+                    _uttStream.SetLength(0);
+                    if (_showHud) _hud("hearing", "PTT Hearing you...", true);
+                }
+                _uttStream.Write(chunk, 0, chunk.Length);
+                if (_uttStream.Length >= 16000 * 2 * 10) FlushUtterance();
+            }
+            else if (_inSpeech)
+            {
+                FlushUtterance();
+            }
+            return;
+        }
+
+        double threshold = Math.Max(0.015, _noiseFloor * 2.4);
+        if (rms >= threshold)
+        {
+            if (!_inSpeech)
+            {
+                _inSpeech = true;
+                _speechStartTick = now;
+                _uttStream.SetLength(0);
+                while (_preRoll.Count > 0)
+                {
+                    var pre = _preRoll.Dequeue();
+                    _uttStream.Write(pre, 0, pre.Length);
+                }
+                if (_showHud) _hud("hearing", "Hearing you...", true);
+                EnqueueEvent("hypothesis", "...", Math.Round(rms, 3), "vad", 0);
+            }
+            _lastSpeechTick = now;
+            _uttStream.Write(chunk, 0, chunk.Length);
+            if ((now - _speechStartTick) >= 9500) FlushUtterance();
+        }
+        else
+        {
+            _noiseFloor = _noiseFloor * 0.96 + rms * 0.04;
+            if (_inSpeech)
+            {
+                _uttStream.Write(chunk, 0, chunk.Length);
+                if ((now - _lastSpeechTick) >= 550) FlushUtterance();
+            }
+            else
+            {
+                _preRoll.Enqueue(chunk);
+                while (_preRoll.Count > 6) _preRoll.Dequeue();
+            }
+        }
+    }
+
+    private void FlushUtterance()
+    {
+        byte[] pcm = _uttStream.ToArray();
+        _uttStream.SetLength(0);
+        _preRoll.Clear();
+        _inSpeech = false;
+
+        // Require at least 250ms of 16kHz 16-bit mono audio (8000 bytes)
+        if (pcm.Length < 8000)
+        {
+            if (_listening && _showHud) _hud("listening", $"Whisper LIVE ({_mode}) — Speak any command", true);
+            return;
+        }
+
+        float[] floatSamples = Pcm16ToFloat(pcm, pcm.Length);
+        _ = Task.Run(() => TranscribeAndEmitAsync(floatSamples));
+    }
+
+    private static float[] Pcm16ToFloat(byte[] pcm, int byteCount)
+    {
+        int count = byteCount / 2;
+        float[] res = new float[count];
+        for (int i = 0; i < count; i++)
+            res[i] = BitConverter.ToInt16(pcm, i * 2) / 32768f;
+        return res;
+    }
+
+    private async Task TranscribeAndEmitAsync(float[] floatSamples)
+    {
+        if (!_listening) return;
+        await _sttGate.WaitAsync();
+        try
+        {
+            if (!_listening || _processor == null) return;
+            if (_showHud) _hud("transcribing", "Whisper transcribing...", true);
+            var sw = Stopwatch.StartNew();
+            var sb = new StringBuilder();
+            await foreach (var seg in _processor.ProcessAsync(floatSamples))
+            {
+                if (!string.IsNullOrWhiteSpace(seg.Text)) sb.Append(seg.Text).Append(' ');
+            }
+            sw.Stop();
+
+            string? clean = CleanWhisperTranscript(sb.ToString());
+            if (clean == null)
+            {
+                if (_listening && _showHud) _hud("listening", $"Whisper LIVE ({_mode}) — Speak any command", true);
+                return;
+            }
+
+            string? filtered = ApplyModeAndWakeFilter(clean);
+            if (filtered == null)
+            {
+                if (_listening && _showHud) _hud("listening", $"Say \"{ _wakeWord } ...\"", true);
+                return;
+            }
+
+            if (StopWords.Contains(filtered))
+            {
+                _onEmergencyStop("voice_stop");
+                StopSpeaking();
+                if (_showHud) _hud("stopped", $"VOICE STOP ({sw.ElapsedMilliseconds}ms)", true);
+            }
+            else if (_showHud)
+            {
+                _hud("done", $"\"{filtered}\" ({sw.ElapsedMilliseconds}ms)", true);
+            }
+
+            EnqueueEvent("final", filtered, 0.95, "whisper.base.en", sw.ElapsedMilliseconds);
+        }
+        catch (Exception ex)
+        {
+            _modelError = ex.Message;
+        }
+        finally
+        {
+            _sttGate.Release();
+        }
+    }
+
+    private static string? CleanWhisperTranscript(string raw)
+    {
+        string s = Regex.Replace(raw ?? "", @"\[[^\]]*\]|\([^\)]*\)|\*[^\*]*\*", " ");
+        s = Regex.Replace(s, @"\s+", " ").Trim().Trim('.', ',', '!', '?', ';', ':').Trim();
+        if (string.IsNullOrWhiteSpace(s) || s.Length < 2) return null;
+        if (NoiseFillers.Contains(s)) return null;
+        if (!s.Contains(' ') && s.Length <= 3 && !AllowedSingleWords.Contains(s)) return null;
+        if (s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 1 && !AllowedSingleWords.Contains(s))
+        {
+            // Keep longer single words only if >= 5 chars (unlikely mic artifact), reject short noise words
+            if (s.Length < 5) return null;
+        }
+        return s;
+    }
+
+    private string? ApplyModeAndWakeFilter(string raw)
+    {
+        string txt = raw.Trim();
+        if (StopWords.Contains(txt)) return txt;
+
+        string mode;
+        string wake;
+        lock (_lock) { mode = _mode; wake = _wakeWord; }
+        if (mode != "wake") return txt;
+
+        string lower = txt.ToLowerInvariant();
+        foreach (string p in new[] { $"hey {wake}, ", $"hey {wake} ", $"okay {wake} ", $"{wake}, ", $"{wake} " })
+        {
+            if (lower.StartsWith(p, StringComparison.Ordinal))
+            {
+                string rest = txt[p.Length..].Trim();
+                return string.IsNullOrEmpty(rest) ? null : rest;
+            }
+        }
+        return null;
+    }
+
+    public async Task<object> TestTranscribeAsync(string text)
+    {
+        string clean = (text ?? "").Trim();
+        if (string.IsNullOrEmpty(clean)) return new { ok = false, error = "text is required" };
+        EnsureWhisperLoaded();
+
+        byte[] pcmBytes;
+        using (var synth = new SpeechSynthesizer())
+        using (var ms = new MemoryStream())
+        {
+            synth.SetOutputToAudioStream(ms, new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+            synth.Rate = 0;
+            synth.Speak(clean);
+            pcmBytes = ms.ToArray();
+        }
+
+        // Pad 200ms silence on either side so Whisper decodes cleanly
+        int padSamples = 3200;
+        float[] audio = Pcm16ToFloat(pcmBytes, pcmBytes.Length);
+        float[] padded = new float[padSamples + audio.Length + padSamples];
+        Array.Copy(audio, 0, padded, padSamples, audio.Length);
+
+        await _sttGate.WaitAsync();
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            var sb = new StringBuilder();
+            await foreach (var seg in _processor!.ProcessAsync(padded))
+            {
+                if (!string.IsNullOrWhiteSpace(seg.Text)) sb.Append(seg.Text).Append(' ');
+            }
+            sw.Stop();
+            string transcript = CleanWhisperTranscript(sb.ToString()) ?? sb.ToString().Trim();
+            return new { ok = true, input_text = clean, transcript, transcribe_ms = sw.ElapsedMilliseconds, model = Path.GetFileName(_modelPath) };
+        }
+        finally
+        {
+            _sttGate.Release();
+        }
     }
 
     public object InjectUtterance(string text, double confidence = 0.99)
     {
         string clean = (text ?? "").Trim();
-        if (string.IsNullOrEmpty(clean))
-            return new { ok = false, error = "text is required" };
+        if (string.IsNullOrEmpty(clean)) return new { ok = false, error = "text is required" };
         if (StopWords.Contains(clean))
         {
             _onEmergencyStop("voice_stop");
             StopSpeaking();
         }
-        long seq = EnqueueEvent("final", clean, Math.Clamp(confidence, 0.0, 1.0), "injected");
+        long seq = EnqueueEvent("final", clean, Math.Clamp(confidence, 0.0, 1.0), "injected", 0);
         return new { ok = true, seq, text = clean };
-    }
-
-    public object RefreshScreenGrammar(IEnumerable<string> labels)
-    {
-        var phrases = labels
-            .Where(l => !string.IsNullOrWhiteSpace(l))
-            .Select(l => Regex.Replace(l.Trim(), @"\s+", " "))
-            .Where(l => l.Length >= 2 && l.Length <= 32)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(40)
-            .SelectMany(l => new[] { $"click {l}", $"press {l}" })
-            .ToArray();
-
-        if (phrases.Length == 0) return new { ok = true, count = 0 };
-
-        lock (_lock)
-        {
-            if (_rec == null) return new { ok = true, count = 0 };
-            if (_screenGrammar != null)
-            {
-                try { _rec.UnloadGrammar(_screenGrammar); } catch { }
-                _screenGrammar = null;
-            }
-            var gb = new GrammarBuilder(new Choices(phrases));
-            _screenGrammar = new Grammar(gb) { Name = "screen_elements", Weight = 0.9f };
-            _rec.LoadGrammarAsync(_screenGrammar);
-        }
-        return new { ok = true, count = phrases.Length };
     }
 
     public object Speak(string text, bool interrupt = true, string? voice = null, int? rate = null)
@@ -915,7 +1299,7 @@ internal sealed class VoiceEngine : IDisposable
         _muteUntilTick = Environment.TickCount64 + 150;
     }
 
-    private long EnqueueEvent(string type, string text, double confidence, string grammar)
+    private long EnqueueEvent(string type, string text, double confidence, string grammar, long transcribeMs)
     {
         TaskCompletionSource<bool> prevWaiter;
         long seq;
@@ -929,6 +1313,7 @@ internal sealed class VoiceEngine : IDisposable
                 Text = text,
                 Confidence = confidence,
                 Grammar = grammar,
+                TranscribeMs = transcribeMs,
                 Ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             });
             if (_events.Count > 100) _events.RemoveRange(0, _events.Count - 100);
@@ -950,17 +1335,9 @@ internal sealed class VoiceEngine : IDisposable
             currentSeq = _seq;
             waitTask = _waiter.Task;
         }
-        if (immediate.Count > 0)
-            return new { ok = true, last_seq = currentSeq, events = immediate };
-
-        int ms = Math.Clamp(timeoutMs, 100, 15000);
-        await Task.WhenAny(waitTask, Task.Delay(ms));
-
-        lock (_lock)
-        {
-            var items = _events.Where(e => e.Seq > sinceSeq).ToList();
-            return new { ok = true, last_seq = _seq, events = items };
-        }
+        if (immediate.Count > 0) return new { ok = true, last_seq = currentSeq, events = immediate };
+        await Task.WhenAny(waitTask, Task.Delay(Math.Clamp(timeoutMs, 100, 15000)));
+        lock (_lock) return new { ok = true, last_seq = _seq, events = _events.Where(e => e.Seq > sinceSeq).ToList() };
     }
 
     public void Dispose()
@@ -968,10 +1345,136 @@ internal sealed class VoiceEngine : IDisposable
         try
         {
             StopListening();
-            _rec?.Dispose();
+            _processor?.Dispose();
+            _factory?.Dispose();
             _synth.Dispose();
         }
         catch { }
+    }
+}
+
+internal sealed record AppEntry(string Name, string Target, string Args, string Kind);
+
+internal static class AppIndex
+{
+    private static readonly object _lock = new();
+    private static List<AppEntry> _entries = new();
+    private static long _lastScanTick = 0;
+
+    private static readonly (string name, string target, string args)[] Builtins = new[]
+    {
+        ("notepad", "notepad.exe", ""),
+        ("calculator", "calc.exe", ""),
+        ("paint", "mspaint.exe", ""),
+        ("command prompt", "cmd.exe", ""),
+        ("cmd", "cmd.exe", ""),
+        ("powershell", "powershell.exe", ""),
+        ("terminal", "wt.exe", ""),
+        ("windows terminal", "wt.exe", ""),
+        ("file explorer", "explorer.exe", ""),
+        ("explorer", "explorer.exe", ""),
+        ("task manager", "taskmgr.exe", ""),
+        ("control panel", "control.exe", ""),
+        ("snipping tool", "snippingtool.exe", ""),
+        ("chrome", "chrome.exe", ""),
+        ("google chrome", "chrome.exe", ""),
+        ("edge", "msedge.exe", ""),
+        ("microsoft edge", "msedge.exe", ""),
+        ("browser", "msedge.exe", ""),
+        ("downloads", "explorer.exe", "shell:Downloads"),
+        ("documents", "explorer.exe", "shell:Personal"),
+        ("pictures", "explorer.exe", "shell:My Pictures"),
+        ("desktop", "explorer.exe", "shell:Desktop"),
+        ("recycle bin", "explorer.exe", "shell:RecycleBinFolder"),
+        ("settings", "ms-settings:", ""),
+        ("wifi settings", "ms-settings:network-wifi", ""),
+        ("bluetooth settings", "ms-settings:bluetooth", ""),
+        ("sound settings", "ms-settings:sound", ""),
+        ("display settings", "ms-settings:display", ""),
+        ("windows update", "ms-settings:windowsupdate", ""),
+        ("apps settings", "ms-settings:appsfeatures", ""),
+        ("device manager", "devmgmt.msc", ""),
+        ("vs code", "code", ""),
+        ("visual studio code", "code", "")
+    };
+
+    public static List<AppEntry> GetAll(bool forceRefresh = false)
+    {
+        lock (_lock)
+        {
+            long now = Environment.TickCount64;
+            if (!forceRefresh && _entries.Count > 0 && (now - _lastScanTick) < 120000)
+                return _entries;
+
+            var map = new Dictionary<string, AppEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in Builtins)
+                map[b.name] = new AppEntry(b.name, b.target, b.args, "builtin");
+
+            string[] dirs = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+            };
+            foreach (string dir in dirs)
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                try
+                {
+                    foreach (string lnk in Directory.EnumerateFiles(dir, "*.lnk", SearchOption.AllDirectories))
+                    {
+                        string name = Path.GetFileNameWithoutExtension(lnk).Trim();
+                        if (string.IsNullOrEmpty(name)) continue;
+                        string lower = name.ToLowerInvariant();
+                        if (lower.Contains("uninstall") || lower.Contains("readme") || lower.Contains("help")) continue;
+                        if (!map.ContainsKey(name))
+                            map[name] = new AppEntry(name, lnk, "", "shortcut");
+                    }
+                }
+                catch { }
+            }
+
+            _entries = map.Values.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            _lastScanTick = now;
+            return _entries;
+        }
+    }
+
+    public static int ScoreMatch(string query, string candidate)
+    {
+        string q = Regex.Replace((query ?? "").ToLowerInvariant(), @"[^a-z0-9\s]", " ").Trim();
+        string c = Regex.Replace((candidate ?? "").ToLowerInvariant(), @"[^a-z0-9\s]", " ").Trim();
+        if (string.IsNullOrEmpty(q) || string.IsNullOrEmpty(c)) return 0;
+        if (c.Equals(q, StringComparison.Ordinal)) return 100;
+        if (c.StartsWith(q, StringComparison.Ordinal)) return 88;
+        if (Regex.IsMatch(c, $@"\b{Regex.Escape(q)}\b")) return 80;
+        if (c.Contains(q, StringComparison.Ordinal)) return 68;
+        var qt = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var ct = c.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        if (qt.Length > 0 && ct.Count > 0)
+        {
+            int hits = qt.Count(w => ct.Contains(w) || ct.Any(cw => cw.StartsWith(w)));
+            if (hits == qt.Length) return 75;
+            if (hits > 0) return 35 + (hits * 35 / qt.Length);
+        }
+        return 0;
+    }
+
+    public static (AppEntry? entry, int score) FindBest(string query)
+    {
+        var all = GetAll();
+        AppEntry? best = null;
+        int bestScore = 0;
+        foreach (var item in all)
+        {
+            int sc = ScoreMatch(query, item.Name);
+            if (sc > bestScore)
+            {
+                bestScore = sc;
+                best = item;
+            }
+        }
+        return bestScore >= 50 ? (best, bestScore) : (null, 0);
     }
 }
 
@@ -982,10 +1485,11 @@ internal static class Program
     private static readonly int SelfPid = Environment.ProcessId;
 
     private static OverlayForm? _overlay;
+    private static VoiceHudForm? _voiceHud;
     private static readonly ManualResetEventSlim _overlayReady = new(false);
     private static readonly WinRtOcrWorker _ocrWorker = new();
-    private static readonly VoiceEngine _voice = new(
-        (txt, color, ttl) => ShowHudBanner(txt, color, ttl),
+    private static readonly WhisperVoiceEngine _voice = new(
+        (state, txt, visible) => _voiceHud?.UpdateHud(state, txt, visible),
         (reason) =>
         {
             _overrideTriggered = true;
@@ -1069,6 +1573,22 @@ internal static class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             _overlay = new OverlayForm();
+            _voiceHud = new VoiceHudForm(
+                () => _voice.AudioLevel,
+                () => _voice.IsListening,
+                () =>
+                {
+                    if (_voice.IsListening) _voice.StopListening();
+                    else _voice.StartListening(new VoiceStartRequest());
+                },
+                () =>
+                {
+                    _overrideTriggered = true;
+                    _overrideReason = "hud_stop_click";
+                    _armed = false;
+                    _voice.StopSpeaking();
+                    _voiceHud?.UpdateHud("stopped", "STOPPED", true);
+                });
             _overlay.Shown += (_, _) => _overlayReady.Set();
             Application.Run(_overlay);
         }) { IsBackground = true };
@@ -1100,6 +1620,7 @@ internal static class Program
 
         _ocrWorker.Dispose();
         _voice.Dispose();
+        try { _voiceHud?.BeginInvoke(() => _voiceHud.Dispose()); } catch { }
         try { listener.Stop(); } catch { }
         try { _overlay?.BeginInvoke(() => Application.Exit()); } catch { }
     }
@@ -1250,7 +1771,7 @@ internal static class Program
                 return;
             }
 
-            if (req.HttpMethod == "POST" && (path == "/act" || path == "/act_one" || path == "/overlay" || path == "/privacy" || path == "/clipboard" || path == "/windows" || path == "/find_and_click" || path == "/wait_for" || path == "/voice/start" || path == "/voice/stop" || path == "/voice/speak" || path == "/voice/stop_speaking" || path == "/voice/inject" || path == "/voice/refresh_grammar"))
+            if (req.HttpMethod == "POST" && (path == "/act" || path == "/act_one" || path == "/overlay" || path == "/privacy" || path == "/clipboard" || path == "/windows" || path == "/find_and_click" || path == "/wait_for" || path == "/voice/start" || path == "/voice/stop" || path == "/voice/speak" || path == "/voice/stop_speaking" || path == "/voice/inject" || path == "/voice/hud" || path == "/voice/test_transcribe" || path == "/launch_any" || path == "/type_into"))
             {
                 string ct = req.ContentType ?? "";
                 if (!ct.Contains("application/json", StringComparison.OrdinalIgnoreCase))
@@ -1610,11 +2131,56 @@ internal static class Program
                 return;
             }
 
-            if (req.HttpMethod == "POST" && path == "/voice/refresh_grammar")
+            if (req.HttpMethod == "POST" && path == "/voice/hud")
             {
-                List<string> labels;
-                lock (_cacheLock) labels = _cachedElements.Values.Select(e => e.Name).ToList();
-                await WriteJsonAsync(res, 200, _voice.RefreshScreenGrammar(labels));
+                string body = await ReadBodyAsync(req);
+                var hReq = JsonSerializer.Deserialize<VoiceHudRequest>(body, JsonOpts) ?? new VoiceHudRequest();
+                _voiceHud?.UpdateHud(hReq.State ?? "", hReq.Text ?? "", hReq.Visible);
+                await WriteJsonAsync(res, 200, new { ok = true });
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/voice/test_transcribe")
+            {
+                string body = await ReadBodyAsync(req);
+                var tReq = JsonSerializer.Deserialize<VoiceTestTranscribeRequest>(body, JsonOpts) ?? new VoiceTestTranscribeRequest();
+                var payload = await _voice.TestTranscribeAsync(tReq.Text ?? "");
+                await WriteJsonAsync(res, 200, payload);
+                return;
+            }
+
+            if (req.HttpMethod == "GET" && path == "/apps")
+            {
+                string q = (req.QueryString["q"] ?? "").Trim();
+                bool refresh = ParseBool(req.QueryString["refresh"], false);
+                var all = AppIndex.GetAll(refresh);
+                var items = string.IsNullOrEmpty(q)
+                    ? all
+                    : all.Select(a => (a, sc: AppIndex.ScoreMatch(q, a.Name)))
+                         .Where(x => x.sc > 0)
+                         .OrderByDescending(x => x.sc)
+                         .Take(20)
+                         .Select(x => x.a)
+                         .ToList();
+                await WriteJsonAsync(res, 200, new { ok = true, count = all.Count, apps = items });
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/launch_any")
+            {
+                string body = await ReadBodyAsync(req);
+                var lReq = JsonSerializer.Deserialize<LaunchAnyRequest>(body, JsonOpts) ?? new LaunchAnyRequest();
+                var payload = LaunchAnyApp(lReq.Query);
+                await WriteJsonAsync(res, 200, payload);
+                return;
+            }
+
+            if (req.HttpMethod == "POST" && path == "/type_into")
+            {
+                string body = await ReadBodyAsync(req);
+                var tReq = JsonSerializer.Deserialize<TypeIntoRequest>(body, JsonOpts) ?? new TypeIntoRequest();
+                var payload = await TypeIntoAsync(tReq);
+                await WriteJsonAsync(res, 200, payload);
                 return;
             }
 
@@ -1834,7 +2400,7 @@ internal static class Program
                         if (count++ >= 12 || sw.ElapsedMilliseconds > 300) break;
                         try
                         {
-                            if (el.Current.IsPassword) continue;
+                            if (el.Current.IsOffscreen || el.Current.IsPassword) continue;
                             if (el.TryGetCurrentPattern(TextPattern.Pattern, out object tpObj) && tpObj is TextPattern tp)
                             {
                                 string t = tp.DocumentRange.GetText(4000) ?? "";
@@ -2447,6 +3013,21 @@ internal static class Program
                 Thread.Sleep(ms);
                 log.Add($"wait({ms}ms)");
             }
+            else if (op == "wait_for")
+            {
+                var wRes = WaitForAsync(new WaitForRequest
+                {
+                    WindowContains = step.TitleContains,
+                    TextContains = step.Text,
+                    TimeoutMs = step.Ms ?? 6000,
+                    PollMs = 150
+                }).GetAwaiter().GetResult();
+                var wJson = JsonSerializer.SerializeToElement(wRes, JsonOpts);
+                bool matched = wJson.TryGetProperty("matched", out var mp) && mp.GetBoolean();
+                if (!matched)
+                    return new { ok = false, error = $"wait_for timed out ({step.TitleContains} / {step.Text})", step_index = i, completed_steps = completed };
+                log.Add($"wait_for({step.TitleContains}/{step.Text})");
+            }
             else
             {
                 return new { ok = false, error = $"Unknown op '{op}'", step_index = i, completed_steps = completed };
@@ -2660,37 +3241,153 @@ internal static class Program
         return new { ok, action, title = matchedTitle };
     }
 
+    private static bool IsForegroundBlackout()
+    {
+        IntPtr fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        string title = GetWindowTitle(fg);
+        Native.GetWindowThreadProcessId(fg, out uint pid);
+        string proc = "";
+        try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { }
+        return IsWindowBlackout(title, proc);
+    }
+
+    private static object LaunchAnyApp(string query)
+    {
+        string q = (query ?? "").Trim();
+        if (string.IsNullOrEmpty(q)) return new { ok = false, error = "query is required" };
+        if (BlockedApps.Contains(q) || DestructiveCmdRegex.IsMatch(q))
+            return new { ok = false, blocked = true, error = $"App '{q}' blocked by safety policy." };
+
+        var (best, score) = AppIndex.FindBest(q);
+        if (best == null)
+            return new { ok = false, matched = false, error = $"No installed app matching '{q}' found." };
+
+        try
+        {
+            var psi = new ProcessStartInfo { FileName = best.Target, Arguments = best.Args, UseShellExecute = true };
+            using var p = Process.Start(psi);
+            return new { ok = true, matched = true, app = best.Name, kind = best.Kind, score, spawned_pid = p?.Id };
+        }
+        catch (Exception ex)
+        {
+            return new { ok = false, matched = true, app = best.Name, error = ex.Message };
+        }
+    }
+
+    private static (UiElementInfo? el, int score, string source, int scanned) FindBestTargetOnScreen(string query, bool ocrFallback, bool forceOcrFallback)
+    {
+        List<UiElementInfo> snapshot;
+        lock (_cacheLock) snapshot = _cachedElements.Values.ToList();
+
+        UiElementInfo? best = null;
+        int bestScore = 0;
+        foreach (var e in snapshot)
+        {
+            int sc = Math.Max(AppIndex.ScoreMatch(query, e.Name), AppIndex.ScoreMatch(query, e.Value));
+            if (sc > bestScore) { bestScore = sc; best = e; }
+        }
+        if (best != null && bestScore >= 50)
+            return (best, bestScore, "uia", snapshot.Count);
+
+        if ((ocrFallback || forceOcrFallback) && !IsForegroundBlackout())
+        {
+            var (lines, _, _) = RunOcrInternal(false);
+            OcrLineItem? bestOcr = null;
+            int ocrScore = 0;
+            foreach (var ln in lines)
+            {
+                int sc = AppIndex.ScoreMatch(query, ln.Text);
+                if (sc > ocrScore) { ocrScore = sc; bestOcr = ln; }
+            }
+            if (bestOcr != null && ocrScore >= 50)
+            {
+                var synthetic = new UiElementInfo
+                {
+                    Id = -1,
+                    Type = "OcrText",
+                    Name = bestOcr.Text,
+                    X = bestOcr.X,
+                    Y = bestOcr.Y,
+                    W = bestOcr.W,
+                    H = bestOcr.H,
+                    Cx = bestOcr.X + bestOcr.W / 2,
+                    Cy = bestOcr.Y + bestOcr.H / 2,
+                    Enabled = true
+                };
+                return (synthetic, ocrScore, "ocr", snapshot.Count + lines.Count);
+            }
+            return (null, 0, "none", snapshot.Count + lines.Count);
+        }
+
+        return (null, 0, "none", snapshot.Count);
+    }
+
     private static async Task<object> FindAndClickAsync(FindClickRequest req)
     {
         string q = (req.Query ?? "").Trim();
         if (string.IsNullOrEmpty(q)) return new { ok = false, error = "query is required" };
 
         await RunOnMtaThreadAsync(() => PerceiveForeground(false, req.OcrFallback, 90, 150));
-        List<UiElementInfo> snapshot;
-        lock (_cacheLock) snapshot = _cachedElements.Values.ToList();
-
-        UiElementInfo? best =
-            snapshot.FirstOrDefault(e => e.Name.Equals(q, StringComparison.OrdinalIgnoreCase)) ??
-            snapshot.FirstOrDefault(e => e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)) ??
-            snapshot.FirstOrDefault(e => e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Value.Contains(q, StringComparison.OrdinalIgnoreCase));
+        var (best, score, src, scanned) = FindBestTargetOnScreen(q, req.OcrFallback, forceOcrFallback: req.OcrFallback);
 
         if (best == null)
-            return new { ok = false, matched = false, error = $"No UI element or OCR text matching '{q}' found.", scanned = snapshot.Count };
+            return new { ok = false, matched = false, error = $"No UI element or OCR text matching '{q}' found.", scanned };
+
+        string op = req.Hover ? "move" : (best.Id > 0 && req.InvokeFirst && !req.DoubleClick && (req.Button == null || req.Button == "left") ? "smart_click" : "click");
+        string btn = req.DoubleClick ? "double" : (req.Button ?? "left");
+        var step = best.Id > 0
+            ? new ActionStep { Op = op, Id = best.Id, Button = btn }
+            : new ActionStep { Op = op == "smart_click" ? "click" : op, X = best.Cx, Y = best.Cy, Button = btn };
 
         var actRes = ExecuteBatch(new ActRequest
         {
             AllowHighRisk = req.AllowHighRisk,
             ShowOverlay = true,
-            Actions = new List<ActionStep>
-            {
-                new() { Op = req.InvokeFirst ? "smart_click" : "click", Id = best.Id, Button = req.Button ?? "left" }
-            }
+            Actions = new List<ActionStep> { step }
         });
         var actJson = JsonSerializer.SerializeToElement(actRes, JsonOpts);
         bool actOk = actJson.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
         bool blocked = actJson.TryGetProperty("blocked", out var blkProp) && blkProp.GetBoolean();
         bool aborted = actJson.TryGetProperty("aborted", out var abProp) && abProp.GetBoolean();
-        return new { ok = actOk, matched = true, blocked, aborted, target = best, result = actRes };
+        return new { ok = actOk, matched = true, source = src, score, blocked, aborted, target = best, result = actRes };
+    }
+
+    private static async Task<object> TypeIntoAsync(TypeIntoRequest req)
+    {
+        string q = (req.Query ?? "").Trim();
+        string txt = req.Text ?? "";
+        if (string.IsNullOrEmpty(q)) return new { ok = false, error = "query is required" };
+
+        if (!req.AllowHighRisk && DestructiveCmdRegex.IsMatch(txt))
+            return new { ok = false, blocked = true, error = "Destructive text blocked by daemon guard." };
+
+        await RunOnMtaThreadAsync(() => PerceiveForeground(false, true, 90, 150));
+        var (best, score, src, scanned) = FindBestTargetOnScreen(q, true, forceOcrFallback: true);
+        if (best == null)
+            return new { ok = false, matched = false, error = $"No input target matching '{q}' found.", scanned };
+
+        var steps = new List<ActionStep>();
+        if (best.Id > 0)
+            steps.Add(new ActionStep { Op = "set_value", Id = best.Id, Text = txt });
+        else
+        {
+            steps.Add(new ActionStep { Op = "click", X = best.Cx, Y = best.Cy, Button = "left" });
+            steps.Add(new ActionStep { Op = "wait", Ms = 60 });
+            steps.Add(new ActionStep { Op = "type", Text = txt });
+        }
+        if (req.Submit)
+            steps.Add(new ActionStep { Op = "hotkey", Keys = new List<string> { "enter" } });
+
+        var actRes = ExecuteBatch(new ActRequest
+        {
+            AllowHighRisk = req.AllowHighRisk,
+            ShowOverlay = true,
+            Actions = steps
+        });
+        var actJson = JsonSerializer.SerializeToElement(actRes, JsonOpts);
+        bool actOk = actJson.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
+        return new { ok = actOk, matched = true, source = src, score, target = best, result = actRes };
     }
 
     private static async Task<object> WaitForAsync(WaitForRequest req)

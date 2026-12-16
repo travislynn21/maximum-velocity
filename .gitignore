@@ -3,6 +3,7 @@ obj/
 daemon/bin/
 daemon/obj/
 node_modules/
+models/
 *.log
 *.tmp
 .DS_Store

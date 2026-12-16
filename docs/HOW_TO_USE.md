@@ -1,4 +1,4 @@
-# Maximum Velocity v3.1 — Complete Visual Guide
+# Maximum Velocity v4.0 — Complete Visual Guide
 
 Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude Desktop, Cursor, or Windsurf**) — **and your own live voice** — into a super-fast Windows desktop assistant that can **hear you speak, see your screen, click buttons directly by name, type text, manage windows, and protect your private apps on-device** — **for free, 100% locally, using 95%+ less compute than screenshot loops**.
 
@@ -14,8 +14,8 @@ Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude De
 | **Clicking Accuracy** | Raw vision coordinates | **Direct OS `InvokePattern` + `ValuePattern` (zero coordinate drift)** |
 | **Slow-App Handling** | Synchronous video stream lag | **Event-driven `wait_for` + programmatic clipboard & window control** |
 | **Teach Custom Workflows** | Prompting each time | **"Show Me Once" Click Recorder → 0-token replay forever** |
-| **Live Speech Control** | Cloud audio upload | **100% Offline Windows SAPI Speech + Spoken TTS + Desktop Subtitle HUD** |
-| **Works Offline / Low-End PC** | Cloud cluster required | **Runs on 16 GB RAM CPU/iGPU laptop (~70 MB daemon RAM)** |
+| **Live Speech Control** | Cloud audio upload | **Neural `Whisper.net` (`base.en-q5_1`) + `NAudio` VAD + Floating Desktop Mic Bar + TTS** |
+| **Works Offline / Low-End PC** | Cloud cluster required | **Runs on 16 GB RAM CPU/iGPU laptop (~71 MB daemon RAM)** |
 
 ---
 
@@ -42,7 +42,7 @@ Welcome! **Maximum Velocity** turns any local AI (**LM Studio, Ollama, Claude De
 
 ![Maximum Velocity v3 Command Center](images/01-command-center-annotated.png)
 
-1. **Live Voice, Status & Big Red STOP Button:** Click **Start Live Voice** to control your PC hands-free (`Hands-Free`, `Wake Word ("Velocity ...")`, or `Push-to-Talk: Ctrl+Shift+Space / Right Alt`). Say `"stop"`, tap `Esc` twice, or click **STOP** anytime to freeze execution immediately.
+1. **Live Voice Floating Pill, Status & Big Red STOP Button:** Click **Start Live Voice** to launch the floating always-on-top desktop mic bar (`Hands-Free`, `Wake Word ("Velocity ...")`, or `Push-to-Talk: Ctrl+Shift+Space / Right Alt`) with a real-time 12-bar audio level meter powered by local `Whisper.net`. Say `"stop"`, click **STOP** on the floating bar, or tap `Esc` twice anytime to freeze execution immediately.
 2. **Command Box + Browser Mic + Live Voice Pilot Card:** Type any goal or speak directly into your PC microphone; watch the live HUD subtitle bar show what was heard and spoken back!
 3. **1-Click Safe Demos & Show Me Once Recorder:** Test **Notepad Demo (0 Tokens)**, **Open Calculator**, **Test Neon Overlay**, **Test Safety Blocker**, or click **Show Me Once (Record)** to teach a workflow just by doing it once!
 4. **Local AI Server, Model & Safe Dry-Run:** Switch between LM Studio, Ollama, or llama.cpp, or check **Safe Dry-Run** to preview neon target boxes without moving your mouse.

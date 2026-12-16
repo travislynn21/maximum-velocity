@@ -68,7 +68,8 @@ export class MaxVelocityOrchestrator {
       if (reflexHit.matched) {
         if (reflexHit.programmatic) {
           emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: 1 });
-          return this.voicePilot.executeProgrammaticFastPath(reflexHit.programmatic, reflexHit.macroId);
+          const fastRes = await this.voicePilot.executeProgrammaticFastPath(reflexHit.programmatic, reflexHit.macroId);
+          if (!fastRes.fallback_to_llm) return fastRes;
         }
         if (Array.isArray(reflexHit.chain)) {
           emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: reflexHit.chain.length });
@@ -116,47 +117,55 @@ export class MaxVelocityOrchestrator {
             total_ms: Date.now() - runStart
           };
         }
-        emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: reflexHit.steps.length });
+        if (Array.isArray(reflexHit.steps)) {
+          emit("reflex_hit", { source: reflexHit.source, macroId: reflexHit.macroId, steps: reflexHit.steps.length });
 
-        for (const step of reflexHit.steps) {
-          const check = this.safety.inspectAction(step, [], allowHighRisk);
-          if (!check.safe) {
-            emit("blocked", { reason: check.reason });
-            return { ok: false, tier: -1, status: `blocked:${check.reason}`, llm_tokens: 0, total_ms: Date.now() - runStart };
+          for (const step of reflexHit.steps) {
+            const check = this.safety.inspectAction(step, [], allowHighRisk);
+            if (!check.safe) {
+              emit("blocked", { reason: check.reason });
+              return { ok: false, tier: -1, status: `blocked:${check.reason}`, llm_tokens: 0, total_ms: Date.now() - runStart };
+            }
           }
-        }
 
-        await daemon.resetOverride();
-        await daemon.arm();
-        let actRes;
-        try {
-          await daemon.overlay(
-            [{ kind: "banner", x: 0, y: 0, text: `REFLEX [0 TOKENS] ${reflexHit.macroId}`, color: "lime" }],
-            { ttlMs: 2200 }
-          );
-          actRes = await daemon.actBatch(reflexHit.steps, { allowHighRisk, showOverlay: true });
-        } finally {
-          await daemon.disarm().catch(() => {});
-        }
+          await daemon.resetOverride();
+          await daemon.arm();
+          let actRes;
+          try {
+            await daemon.overlay(
+              [{ kind: "banner", x: 0, y: 0, text: `REFLEX [0 TOKENS] ${reflexHit.macroId}`, color: "lime" }],
+              { ttlMs: 2200 }
+            );
+            actRes = await daemon.actBatch(reflexHit.steps, { allowHighRisk, showOverlay: true });
+          } finally {
+            await daemon.disarm().catch(() => {});
+          }
 
-        return {
-          ok: Boolean(actRes.ok),
-          tier: -1,
-          source: reflexHit.source,
-          macro_id: reflexHit.macroId,
-          status: actRes.ok ? "done" : (actRes.aborted ? `aborted:${actRes.reason}` : `error:${actRes.error}`),
-          llm_tokens: 0,
-          prompt_tokens: 0,
-          completion_tokens: 0,
-          total_actions: actRes.completed_steps || 0,
-          spawned_pid: actRes.spawned_pid || null,
-          total_ms: Date.now() - runStart
-        };
+          return {
+            ok: Boolean(actRes.ok),
+            tier: -1,
+            source: reflexHit.source,
+            macro_id: reflexHit.macroId,
+            status: actRes.ok ? "done" : (actRes.aborted ? `aborted:${actRes.reason}` : `error:${actRes.error}`),
+            llm_tokens: 0,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            total_actions: actRes.completed_steps || 0,
+            spawned_pid: actRes.spawned_pid || null,
+            total_ms: Date.now() - runStart
+          };
+        }
       }
     }
 
-    // Discover local LLM (LM Studio / Ollama / llama.cpp)
-    const llm = await discoverLlm({ apiBase, model, mode });
+    // Discover local LLM (LM Studio / Ollama / llama.cpp) — auto-boots LM Studio if needed
+    const llm = await discoverLlm({
+      apiBase,
+      model,
+      mode,
+      autoBoot: true,
+      onStatus: (message) => emit("llm_booting", { message })
+    });
     emit("llm_ready", { provider: llm.provider, model: llm.model, visionCapable: llm.visionCapable });
 
     const verifier = new VerifierAgent();

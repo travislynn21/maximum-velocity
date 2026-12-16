@@ -1,4 +1,5 @@
 import { daemon } from "../core/daemon_client.mjs";
+import { discoverLlm, quickChatCompletion } from "../core/llm_client.mjs";
 
 const STOP_WORDS = new Set(["stop", "abort", "cancel", "freeze", "emergency stop", "never mind"]);
 
@@ -15,6 +16,8 @@ export class VoicePilotAgent {
     this.mode = "live";
     this.wakeWord = "velocity";
     this.speakReplies = true;
+    this.showHud = true;
+    this.deviceIndex = 0;
     this.voice = "";
     this.rate = 1;
     this.computeMode = "balanced";
@@ -36,7 +39,7 @@ export class VoicePilotAgent {
     if (this.mode === "wake" && !STOP_WORDS.has(txt.toLowerCase())) {
       const w = this.wakeWord.toLowerCase();
       const lower = txt.toLowerCase();
-      for (const prefix of [`hey ${w} `, `okay ${w} `, `${w} `, `${w}, `]) {
+      for (const prefix of [`hey ${w}, `, `hey ${w} `, `okay ${w} `, `${w}, `, `${w} `]) {
         if (lower.startsWith(prefix)) {
           txt = txt.slice(prefix.length).trim();
           break;
@@ -66,27 +69,70 @@ export class VoicePilotAgent {
 
   async executeProgrammaticFastPath(prog, macroId) {
     const t0 = Date.now();
+    await daemon.resetOverride().catch(() => {});
     await this.privacy.syncToDaemon();
 
+    if (prog.op === "launch_any") {
+      for (const rx of this.safety.textRegexes || []) {
+        if (rx.test(prog.query || "")) {
+          return { ok: false, tier: -1, status: "blocked", llm_tokens: 0, total_ms: Date.now() - t0, reply: `Blocked launch of ${prog.query}.` };
+        }
+      }
+      const res = await daemon.launchAny(prog.query);
+      if (res.ok) {
+        const reply = `Opened ${res.app || prog.query}.`;
+        await daemon.voiceHud({ state: "done", text: reply }).catch(() => {});
+        return { ok: true, tier: -1, source: "voice_app_index", macro_id: macroId, status: "done", llm_tokens: 0, total_ms: Date.now() - t0, reply, detail: res };
+      }
+      // Signal caller to fall through to local LLM if Start Menu app wasn't found locally
+      return { ok: false, fallback_to_llm: true, tier: -1, status: "not_in_app_index", llm_tokens: 0, total_ms: Date.now() - t0, reply: res.error };
+    }
+
     if (prog.op === "find_and_click") {
-      const res = await this.programmatic.findAndClick({
+      const res = await daemon.findAndClick({
         query: prog.query,
-        invokeFirst: true,
-        ocrFallback: true
+        button: prog.button || "left",
+        invokeFirst: !prog.doubleClick && !prog.hover,
+        ocrFallback: true,
+        doubleClick: Boolean(prog.doubleClick),
+        hover: Boolean(prog.hover)
       });
+      const verb = prog.hover ? "Hovered" : (prog.doubleClick ? "Double-clicked" : "Clicked");
       const reply = res.ok
-        ? `Clicked ${res.target?.name || prog.query}.`
+        ? `${verb} ${res.target?.name || prog.query}.`
         : (res.blocked ? `Blocked: ${res.reason}` : `Could not find ${prog.query}.`);
-      await daemon.overlay(
-        [{ kind: "banner", x: 0, y: 0, text: `VOICE CLICK: ${reply}`.slice(0, 72), color: res.ok ? "lime" : "red" }],
-        { ttlMs: 2200 }
-      ).catch(() => {});
+      await daemon.voiceHud({ state: res.ok ? "done" : "error", text: reply }).catch(() => {});
+      return {
+        ok: Boolean(res.ok),
+        tier: -1,
+        source: `voice_programmatic:${res.source || "uia"}`,
+        macro_id: macroId,
+        status: res.ok ? "done" : (res.blocked ? "blocked" : "not_found"),
+        llm_tokens: 0,
+        total_ms: Date.now() - t0,
+        reply,
+        detail: res
+      };
+    }
+
+    if (prog.op === "type_into") {
+      const check = this.safety.inspectAction({ op: "set_value", text: prog.text || "" }, [], false);
+      if (!check.safe) {
+        return { ok: false, tier: -1, status: "blocked", llm_tokens: 0, total_ms: Date.now() - t0, reply: check.reason };
+      }
+      const res = await daemon.typeInto({
+        query: prog.query,
+        text: prog.text,
+        submit: Boolean(prog.submit)
+      });
+      const reply = res.ok ? `Typed into ${res.target?.name || prog.query}.` : (res.error || `Could not find ${prog.query}.`);
+      await daemon.voiceHud({ state: res.ok ? "done" : "error", text: reply }).catch(() => {});
       return {
         ok: Boolean(res.ok),
         tier: -1,
         source: "voice_programmatic",
         macro_id: macroId,
-        status: res.ok ? "done" : (res.blocked ? "blocked" : "not_found"),
+        status: res.ok ? "done" : "not_found",
         llm_tokens: 0,
         total_ms: Date.now() - t0,
         reply,
@@ -103,10 +149,7 @@ export class VoicePilotAgent {
       const reply = res.ok
         ? `${label}${res.title ? `: ${res.title}` : " done"}.`
         : (res.error || `Window action ${label} failed.`);
-      await daemon.overlay(
-        [{ kind: "banner", x: 0, y: 0, text: `VOICE WINDOW: ${reply}`.slice(0, 72), color: res.ok ? "lime" : "amber" }],
-        { ttlMs: 1800 }
-      ).catch(() => {});
+      await daemon.voiceHud({ state: res.ok ? "done" : "error", text: reply }).catch(() => {});
       return {
         ok: Boolean(res.ok),
         tier: -1,
@@ -163,6 +206,33 @@ export class VoicePilotAgent {
       };
     }
 
+    if (prog.op === "ask_screen") {
+      const perc = await daemon.perceive({ diff: false, ocrFallback: true, maxElements: 60 });
+      if (perc.redacted) {
+        return { ok: true, tier: 0, status: "redacted", llm_tokens: 0, total_ms: Date.now() - t0, reply: "This window is protected by Privacy Blackout." };
+      }
+      const rt = await daemon.readText();
+      const content = this.privacy.scrubText((rt.text || perc.compact_tree || "").slice(0, 2200));
+      const llm = await discoverLlm({ mode: this.computeMode, autoBoot: true, onStatus: (m) => this.emit("voice_hypothesis", { text: m }) });
+      const ans = await quickChatCompletion({
+        baseUrl: llm.baseUrl,
+        model: llm.model,
+        systemPrompt: "Answer the user's spoken question about their active Windows screen in 1 to 2 short clear sentences suitable for text-to-speech.",
+        userPrompt: `Window: ${perc.active_window?.title || ""}\nQuestion: ${prog.question}\nScreen content:\n${content}`
+      });
+      await daemon.voiceHud({ state: "done", text: ans.text }).catch(() => {});
+      return {
+        ok: true,
+        tier: 0,
+        source: "voice_screen_qa",
+        macro_id: macroId,
+        status: "done",
+        llm_tokens: (ans.promptTokens || 0) + (ans.completionTokens || 0),
+        total_ms: Date.now() - t0,
+        reply: ans.text
+      };
+    }
+
     return { ok: false, tier: -1, status: "unsupported_programmatic", llm_tokens: 0, total_ms: Date.now() - t0, reply: "Unsupported command." };
   }
 
@@ -197,9 +267,11 @@ export class VoicePilotAgent {
       const reflexHit = this.reflex.match(clean);
       if (reflexHit?.matched && reflexHit.programmatic) {
         const res = await this.executeProgrammaticFastPath(reflexHit.programmatic, reflexHit.macroId);
-        this.emit("voice_result", { text: clean, ...res });
-        await this.safeSpeak(res.reply, { speakReplies });
-        return res;
+        if (!res.fallback_to_llm) {
+          this.emit("voice_result", { text: clean, ...res });
+          await this.safeSpeak(res.reply, { speakReplies });
+          return res;
+        }
       }
 
       const res = await this.orchestrator.runTask({
@@ -208,15 +280,17 @@ export class VoicePilotAgent {
         onEvent: (ev) => this.emit("step", ev)
       });
       const reply = res.reply || (res.ok
-        ? (res.tier === -1 ? `Done (${res.total_ms} ms).` : `Completed in ${res.total_ms} milliseconds.`)
-        : `Failed: ${res.status || "error"}`);
+        ? (res.tier === -1 ? `Done (${res.total_ms} ms).` : `Done in ${res.total_ms} milliseconds.`)
+        : `Could not complete: ${res.status || "error"}`);
 
+      await daemon.voiceHud({ state: res.ok ? "done" : "error", text: reply }).catch(() => {});
       this.emit("voice_result", { text: clean, reply, ...res });
       await this.safeSpeak(reply, { speakReplies });
       return { ...res, reply };
     } catch (err) {
       const reply = err.message || "Voice command failed.";
       const errRes = { ok: false, status: `error:${reply}`, llm_tokens: 0, total_ms: Date.now() - started, reply };
+      await daemon.voiceHud({ state: "error", text: reply }).catch(() => {});
       this.emit("voice_result", { text: clean, ...errRes });
       await this.safeSpeak(reply, { speakReplies });
       return errRes;
@@ -232,6 +306,12 @@ export class VoicePilotAgent {
     if (opts.speakReplies !== undefined || opts.speak_replies !== undefined) {
       this.speakReplies = Boolean(opts.speakReplies ?? opts.speak_replies);
     }
+    if (opts.showHud !== undefined || opts.show_hud !== undefined) {
+      this.showHud = Boolean(opts.showHud ?? opts.show_hud);
+    }
+    if (opts.deviceIndex !== undefined || opts.device_index !== undefined) {
+      this.deviceIndex = Number(opts.deviceIndex ?? opts.device_index) || 0;
+    }
     if (opts.voice !== undefined) this.voice = String(opts.voice || "");
     if (opts.rate !== undefined) this.rate = Number(opts.rate) || 1;
     if (opts.computeMode) this.computeMode = opts.computeMode;
@@ -240,6 +320,8 @@ export class VoicePilotAgent {
       mode: this.mode,
       wake_word: this.wakeWord,
       speak_replies: this.speakReplies,
+      show_hud: this.showHud,
+      device_index: this.deviceIndex,
       voice: this.voice,
       rate: this.rate
     });
@@ -293,7 +375,7 @@ export class VoicePilotAgent {
               this.emit("voice_hypothesis", ev);
             } else if (ev.type === "final") {
               await this.handleUtterance(ev.text, {
-                source: `sapi:${ev.grammar || "voice"}`,
+                source: ev.grammar || "whisper",
                 confidence: ev.confidence
               });
             }

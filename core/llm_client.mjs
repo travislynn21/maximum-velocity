@@ -1,8 +1,46 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { REPO_ROOT } from "./daemon_client.mjs";
+
 const DEFAULT_PROVIDERS = [
   { name: "lmstudio", baseUrl: "http://127.0.0.1:1234/v1" },
   { name: "ollama", baseUrl: "http://127.0.0.1:11434/v1" },
   { name: "llamacpp", baseUrl: "http://127.0.0.1:8080/v1" }
 ];
+
+let bootPromise = null;
+
+export async function autoStartLmStudio(onStatus = () => {}) {
+  if (bootPromise) return bootPromise;
+  const lmsExe = path.join(os.homedir(), ".lmstudio", "bin", "lms.exe");
+  if (!fs.existsSync(lmsExe)) return false;
+
+  bootPromise = (async () => {
+    try {
+      onStatus("Auto-starting LM Studio local server...");
+      const script = path.join(REPO_ROOT, "scripts", "launch_lmstudio.ps1");
+      const child = spawn(
+        "powershell.exe",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Profile", "auto"],
+        { detached: true, stdio: "ignore", windowsHide: true }
+      );
+      child.unref();
+
+      const deadline = Date.now() + 35000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const found = await probeProvider("http://127.0.0.1:1234/v1");
+        if (found && found.models.length > 0) return true;
+      }
+      return false;
+    } finally {
+      bootPromise = null;
+    }
+  })();
+  return bootPromise;
+}
 
 export function isVisionModel(modelId) {
   const s = (modelId || "").toLowerCase();
@@ -22,15 +60,24 @@ export async function probeProvider(baseUrl) {
   }
 }
 
-export async function discoverLlm({ apiBase = "", model = "", mode = "balanced" } = {}) {
+export async function discoverLlm({ apiBase = "", model = "", mode = "balanced", autoBoot = true, onStatus = () => {} } = {}) {
   const candidates = apiBase
     ? [{ name: "custom", baseUrl: apiBase.replace(/\/+$/, "") }]
     : DEFAULT_PROVIDERS;
 
-  const reachable = [];
-  for (const cand of candidates) {
-    const found = await probeProvider(cand.baseUrl);
-    if (found && found.models.length > 0) reachable.push({ name: cand.name, ...found });
+  const scan = async () => {
+    const reachable = [];
+    for (const cand of candidates) {
+      const found = await probeProvider(cand.baseUrl);
+      if (found && found.models.length > 0) reachable.push({ name: cand.name, ...found });
+    }
+    return reachable;
+  };
+
+  let reachable = await scan();
+  if (reachable.length === 0 && !apiBase && autoBoot) {
+    const booted = await autoStartLmStudio(onStatus);
+    if (booted) reachable = await scan();
   }
   if (reachable.length === 0) {
     throw new Error("No local OpenAI-compatible LLM server found on :1234 (LM Studio), :11434 (Ollama), or :8080 (llama.cpp).");
@@ -204,5 +251,35 @@ export async function streamChatLines({
     llmMs: Date.now() - startedAt,
     promptTokens: promptTokens || Math.ceil(JSON.stringify(messages).length / 4),
     completionTokens: completionTokens || Math.max(1, Math.ceil(fullText.length / 4))
+  };
+}
+
+export async function quickChatCompletion({ baseUrl, model, systemPrompt, userPrompt, maxTokens = 160, timeoutMs = 25000 }) {
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      temperature: 0.2,
+      max_tokens: maxTokens,
+      stream: false
+    }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => "");
+    throw new Error(`LLM HTTP ${res.status}: ${t}`);
+  }
+  const data = await res.json();
+  const raw = data.choices?.[0]?.message?.content || "";
+  const clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  return {
+    text: clean,
+    promptTokens: data.usage?.prompt_tokens || 0,
+    completionTokens: data.usage?.completion_tokens || 0
   };
 }

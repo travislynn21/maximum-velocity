@@ -1,6 +1,6 @@
-# Maximum Velocity v3.1 — Live Voice Pilot
+# Maximum Velocity v4.0 — Neural Whisper Voice Pilot
 
-**Ultra-low-compute, 9-agent local AI & offline live speech desktop operator + universal 13-tool MCP server for Windows.**
+**Ultra-low-compute, 9-agent Neural Whisper speech & local AI universal Windows operator + 13-tool MCP server.**
 
 Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity** delivers **faster, safer, more accurate** Windows desktop control for **100% free local AI** (**LM Studio, Ollama, llama.cpp**) and **any MCP client** (**Claude Desktop, Cursor, Windsurf, LM Studio**).
 
@@ -15,7 +15,8 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 | Capability | OpenAI Skydive | Maximum Velocity v3.0 |
 | :--- | :--- | :--- |
 | **Platform & Cost** | macOS only, paid Pro/Business tier | **Windows 10/11 + Universal MCP, 100% Free (MIT)** |
-| **Live Voice Pilot** | Cloud transcription | **100% Offline Windows SAPI Speech + TTS + HUD Subtitles + 40+ 0-token voice reflexes** |
+| **Live Voice Pilot** | Cloud transcription | **Neural `Whisper.net` (`base.en-q5_1`) + `NAudio` VAD + Floating Desktop Mic Bar + TTS** |
+| **Universal App Control** | Manual app clicking | **Auto-indexes 130+ Start Menu/Windows apps (`launch_any`) + Fuzzy UIA & WinRT OCR Click/Type** |
 | **On-Device Privacy Blackout** | Missing (streams whole desktop) | **Pixel + UIA Blackout Shield** masks `1Password`, `Bank`, `MetaMask`, `.env` before OCR/Vision |
 | **Clicking Accuracy** | Visual pixel guessing | **Direct UIA `InvokePattern` + `ValuePattern`** (`smart_click` / `set_value`) + Win32 fallback |
 | **Slow-App Reliability** | Synchronous video stream lag | **Event-driven `maxvel_wait_for` + programmatic clipboard & window snapping** |
@@ -27,7 +28,7 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 ## 3-Click Quick Start (No Coding Required)
 
 1. Install **Node.js 20+** and the **.NET Desktop SDK (8, 9, or 10)**.
-2. Double-click **`SETUP.bat`** *(first time only — installs dependencies and compiles `MaxVelocityDaemon.exe` for your `.NET` version)*.
+2. Double-click **`SETUP.bat`** *(first time only — installs dependencies, downloads the ~57 MB quantized Whisper voice model, and compiles `MaxVelocityDaemon.exe` for your `.NET` version)*.
 3. Double-click **`INSTALL_MCP.bat`** *(optional — 1-click installs all 13 MCP tools into LM Studio, Claude Desktop, Cursor, or Windsurf)*.
 4. Double-click **`LAUNCH_MAXIMUM_VELOCITY.bat`** to open the desktop Command Center and click **Start Live Voice**!
 
@@ -69,21 +70,22 @@ Inspired by OpenAI's real-time desktop interface (*Skydive*), **Maximum Velocity
 6. **`VerifierAgent`** (`agents/verifier_agent.mjs`) — Tracks UI/pixel deltas and escalates perception (`UIA → WinRT OCR → ROI SoM Vision`) only when needed.
 7. **`SkillDistiller`** (`agents/skill_distiller.mjs`) — Automatically compiles successful multi-step runs into reusable zero-token macros.
 8. **`DemoRecorderAgent`** (`agents/demo_recorder_agent.mjs`) — "Show Me Once" click recorder (skips blackout windows & passwords).
-9. **`VoicePilotAgent`** (`agents/voice_pilot_agent.mjs`) — Always-live / wake-word / push-to-talk offline Windows SAPI speech-to-action, spoken TTS replies, echo/barge-in stop, & live desktop subtitle HUD.
+9. **`VoicePilotAgent`** (`agents/voice_pilot_agent.mjs`) — Always-live / wake-word / push-to-talk **Neural Whisper + NAudio VAD** speech-to-action, floating desktop voice bar with 12-bar mic meter, echo-guarded TTS replies, screen Q&A (auto-boots LM Studio), & instant stop barge-in.
 
 ---
 
 ## Live Voice Pilot Cheat Sheet (0 AI Tokens)
 
-Click **Start Live Voice** in the Command Center (or call `maxvel_voice`) and just speak naturally:
+Click **Start Live Voice** in the Command Center (or the **MIC** button on the floating desktop pill) and speak naturally:
 
-- **Launch & Browse:** `"open calculator"`, `"open notepad and type hello"`, `"google weather today"`, `"go to github"`
-- **Direct Button Clicking:** `"click Edit"`, `"click Save"`, `"press File"` (invokes UIA directly in ~128 ms!)
-- **Window Control:** `"snap left"`, `"snap right"`, `"maximize"`, `"minimize notepad"`, `"close calculator"`, `"show desktop"`
-- **Editing & Tabs:** `"copy"`, `"paste"`, `"undo"`, `"new tab"`, `"close tab"`, `"next tab"`, `"scroll down"`, `"zoom in"`
-- **Media & Screen:** `"volume up"`, `"volume down"`, `"mute"`, `"play pause"`, `"read screen"`, `"read clipboard"`
-- **Multi-Step Chaining:** `"open notepad then snap left"`, `"copy then paste"`
-- **Instant Stop:** Say **`"stop"`**, **`"abort"`**, or **`"cancel"`** at any moment (even while it is speaking!) to freeze execution immediately.
+- **Open Any App on Your PC:** `"open calculator"`, `"open spotify"`, `"open discord"`, `"open downloads"`, `"open wifi settings"` *(auto-indexed Start Menu + Windows settings)*
+- **Browse & Search:** `"google weather today"`, `"search youtube for lofi beats"`, `"go to github"`, `"new tab"`, `"close tab"`, `"go back"`, `"bookmark this"`
+- **Click & Type Anywhere (UIA + WinRT OCR Fallback):** `"click Edit"`, `"double click Recycle Bin"`, `"right click File"`, `"hover Save"`, `"type hello in search"`
+- **Window Control:** `"snap left"`, `"snap right"`, `"maximize"`, `"minimize notepad"`, `"close calculator"`, `"split screen"`, `"show desktop"`
+- **Editing, Media & Readback:** `"copy"`, `"paste"`, `"undo"`, `"scroll down"`, `"zoom in"`, `"volume up"`, `"mute"`, `"play pause"`, `"read screen"`, `"read clipboard"`
+- **Ask Your Screen (Auto-Boots LM Studio):** `"summarize this page"`, `"explain this"`, `"what does this say"`
+- **Multi-Step Chaining:** `"open notepad then snap left"`, `"copy then paste"`, `"open notepad and type hello"`
+- **Instant Stop:** Say **`"stop"`**, **`"abort"`**, or **`"cancel"`** at any moment (or click **STOP** on the floating desktop pill) to freeze immediately.
 
 ---
 

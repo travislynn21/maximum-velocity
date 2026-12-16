@@ -1,6 +1,7 @@
 param(
     [int]$UiPort = 18766,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$NoLlm
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,6 +30,18 @@ if (-not $daemonOk) {
         } catch {}
     }
     if (-not $daemonOk) { Write-Warning "MaxVelocityDaemon did not respond on :18765 in time." }
+}
+
+if (-not $NoLlm) {
+    $llmOnline = $false
+    foreach ($ep in @("http://127.0.0.1:1234/v1/models", "http://127.0.0.1:11434/api/tags")) {
+        try { Invoke-RestMethod -Uri $ep -TimeoutSec 1 | Out-Null; $llmOnline = $true; break } catch {}
+    }
+    $lmsExe = Join-Path $env:USERPROFILE ".lmstudio\bin\lms.exe"
+    if (-not $llmOnline -and (Test-Path $lmsExe)) {
+        Write-Host "Auto-starting LM Studio local AI server in background..." -ForegroundColor Cyan
+        Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "launch_lmstudio.ps1"), "-Profile", "auto" -WindowStyle Hidden
+    }
 }
 
 $env:MAXVEL_UI_PORT = "$UiPort"

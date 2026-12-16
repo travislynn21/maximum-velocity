@@ -168,8 +168,35 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url === "/api/apps") {
+    try {
+      await daemon.ensure();
+      const qs = new URLSearchParams(req.url.split("?")[1] || "");
+      sendJson(res, 200, await daemon.listApps(qs.get("q") || ""));
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: e.message });
+    }
+    return;
+  }
+
   if (req.method === "GET" && url === "/api/voice/status") {
     sendJson(res, 200, await voicePilot.getStatus());
+    return;
+  }
+
+  if (req.method === "POST" && url === "/api/voice/hud") {
+    if (!requireJsonContentType(req, res)) return;
+    try {
+      const body = await readJson(req);
+      await daemon.ensure();
+      sendJson(res, 200, await daemon.voiceHud({
+        visible: body.visible,
+        state: typeof body.state === "string" ? body.state : "",
+        text: typeof body.text === "string" ? body.text : ""
+      }));
+    } catch (e) {
+      sendJson(res, e.status || 500, { ok: false, error: e.message });
+    }
     return;
   }
 
@@ -181,6 +208,8 @@ const server = http.createServer(async (req, res) => {
         mode: typeof body.mode === "string" ? body.mode : "live",
         wakeWord: typeof body.wake_word === "string" ? body.wake_word : undefined,
         speakReplies: body.speak_replies !== undefined ? Boolean(body.speak_replies) : undefined,
+        showHud: body.show_hud !== undefined ? Boolean(body.show_hud) : undefined,
+        deviceIndex: body.device_index !== undefined ? Number(body.device_index) : undefined,
         voice: typeof body.voice === "string" ? body.voice : undefined,
         rate: body.rate !== undefined ? Number(body.rate) : undefined,
         computeMode: typeof body.compute_mode === "string" ? body.compute_mode : undefined
